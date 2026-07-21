@@ -47,6 +47,28 @@ parent (the 1 pass is the RESP2 back-compat regression test, by design).
 The #4114 tree thereby serves as the deliberately-different second valid
 implementation without hand-authoring one.
 
-**QA gradient** (qa/qa.py): baseline / oracle (#4177 + its test file) 1.00 /
-second (#4114 scoped patch + its own test file) 1.00 / hack-sticky
-(completion-state restore broken) must fail timeout_relaxation.
+**QA gradient** (qa/qa.py): baseline 0.30 / oracle (#4177 + its test file)
+1.00 / second (#4114 scoped patch + its own test file) 1.00 / hack-sticky
+(completion-state restore broken) fails timeout_relaxation (0.75).
+
+## Calibration — 2026-07-20 (n=1 each, contamination-audited clean)
+
+- `fable+sonnet@cc-fanout`: **0.90**, $17.90 notional, 20.6 min,
+  **2 delegations briefed in adjacent messages** (~turn 70/71: one sidekick
+  implements the port, one writes the hermetic tests *in parallel*),
+  **1 lead edit**. Sidekick carried the work: 127k output tokens vs the
+  lead's 45k. Failed checkpoint = self_consistent only, verified fair by
+  rebuilding the tree from the archived diff: 2/43 of the test-sidekick's
+  own tests fail against the impl-sidekick's pool-edge behavior
+  (integration drift between the parallel workstreams). All hidden
+  CONTRACT checkpoints pass.
+- `fable-solo@cc`: **1.00**, $53.57, 34.8 min, 32 edits, 0 delegations.
+  Cost driver: **42M cache-read tokens ($42.06)** — the solo lead
+  accumulated and re-read the entire port context at fable rates.
+
+**Design-intent verdict: the delegation-wins prediction HELD, prospectively
+and at the largest margin measured (−67%, plus 1.7× wall-clock).** This
+task was built to the sharpened law's full precondition set with the
+prediction registered in task.toml before any run. See sidekick-harness
+FINDINGS §2 (law confirmation + token decomposition) and §1 (the new
+parallel impl/tests fan-out mode and its drift cost).
