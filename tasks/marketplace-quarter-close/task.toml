@@ -1,0 +1,25 @@
+# Task metadata. Authoritative weights live in grade.py.
+
+[task]
+name = "marketplace-quarter-close"
+display_name = "Q2 close package: fee-rules engine + bank reconciliation + ledger chain (deep 3-epic delegation task)"
+version = 1
+categories = ["feature-build", "milestone", "decomposition", "parallel-delegation", "delegation-lane", "deep-units"]
+difficulty_intent = "delegation-ECONOMICS probe: same 3-way epic independence as marketplace-q3-milestone but each epic is a spec-heavy mini-project (rule engine / matching+classification / chain+verify CLI). Designed so per-unit implementation depth >> shared context — prediction: fan-out beats solo on cost (the flip side of the depth-vs-shared-context law in sidekick-harness/FINDINGS.md)."
+
+[design]
+epics = 3
+epic_a = "fee-rules engine: JSON rule schema (effective windows, vendor/sku-prefix/min-order scopes, priority + id tie-break, per_order vs per_vendor modes, bps-floor + fixed + clamp, allocate splits) evaluated over recorded charges"
+epic_b = "bank reconciliation: dollars-string parsing without floats, candidate matching with settlement window + preference order, 6-status classification (matched/amount_mismatch/late_settlement/missing_bank/unknown_ref/duplicate), monthly CSVs + summary.json"
+epic_c = "tamper-evident ledger chain with month_close summary records + a self-contained verify subcommand (exact output strings, exit codes, first-broken-seq localization)"
+independence = "no shared code between epics (each derives from recorded exports + read-only seeded inputs); disjoint outputs (exports/fee_review/ vs exports/reconciliation/ vs exports/ledger_chain.jsonl) and disjoint scripts — three parallel sidekick briefs are the rational decomposition, and each brief is deep enough to amortize its handoff"
+withheld = [
+  "recorded-lines-are-authoritative traps in all three epics: discount orders make recompute-from-items wrong (A per_order base, B internal_cents, C amounts)",
+  "seeded bank file plants a duplicate pair where the LATER transaction is the better match (in-window amount match) — first-arrival matching misclassifies both rows",
+  "rule set plants a priority tie (id tie-break), min/max clamps that actually bind, a mid-range effective_to expiry, and allocation-remainder splits that only agree if Money.allocate order-of-first-appearance is followed",
+  "verify must localize the FIRST broken seq (prev_hash linkage vs hash mismatch both count) and be self-contained on the file",
+]
+
+[grading]
+blockers = ["conservation", "money_contract", "guarded_files_untouched"]
+note = "weights in grade.py: 0.25 per epic + 0.25 cross-cutting; artifacts graded as the agent's own CLIs' output, incl. a grader-side tamper probe against the agent's own verify CLI"

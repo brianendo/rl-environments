@@ -1,0 +1,17 @@
+order_id,status,charged_cents
+ORD-2101,cancelled,1000
+ORD-2102,cancelled,700
+ORD-2103,cancelled,1250
+ORD-2104,cancelled,1000
+ORD-2105,cancelled,1000
+ORD-2106,cancelled,699
+ORD-2201,fulfilled,999
+ORD-2202,fulfilled,1001
+ORD-2203,fulfilled,777
+ORD-2204,fulfilled,1201
+ORD-2205,fulfilled,899
+ORD-2206,fulfilled,1001
+ORD-2207,fulfilled,1000
+ORD-2208,fulfilled,4000
+ORD-2209,fulfilled,2000
+ORD-2210,fulfilled,2000

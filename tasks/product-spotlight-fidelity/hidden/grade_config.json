@@ -1,0 +1,17 @@
+{
+  "task_version": 1,
+  "screen_name": "product_spotlight",
+  "mock": "world/assets/product_spotlight_mock.png",
+  "params": {"product_id": "CARAFE-STD"},
+  "grade_params": {"product_id": "TRAY-WALNUT"},
+  "weights": {
+    "screen_valid": 0.10,
+    "conventions": 0.05,
+    "visual_structure": 0.35,
+    "visual_pixels": 0.15,
+    "data_binding": 0.25,
+    "guarded_files_untouched": 0.10
+  },
+  "ssim_floor": 0.90,
+  "ssim_full": 0.98
+}

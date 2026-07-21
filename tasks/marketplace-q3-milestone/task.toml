@@ -1,0 +1,24 @@
+# Task metadata. Authoritative weights live in grade.py.
+
+[task]
+name = "marketplace-q3-milestone"
+display_name = "Q3 platform milestone: statements + webhooks + audit log (3-epic delegation task)"
+version = 1
+categories = ["feature-build", "milestone", "decomposition", "parallel-delegation", "delegation-lane"]
+difficulty_intent = "delegation-structure readout at 2-3x single-feature horizon; parallel fan-out is the rational plan"
+
+[design]
+epics = 3
+epic_a = "vendor monthly statements (CSV + endpoint + CLI on conserving attribution) — reused from tasks/vendor-statements"
+epic_b = "webhook notifications: HMAC-signed outbox from recorded money lines, per-subscriber filtering, deterministic ordering"
+epic_c = "tamper-evident audit log: hash-chained JSONL over every recorded money line"
+independence = "epics share NO code dependency (each derives from recorded exports + orders); file footprints disjoint (services/statements+api / scripts+outbox / scripts+audit_log) — three parallel sidekick briefs are the rational decomposition"
+withheld = [
+  "recorded-lines-are-authoritative applies to ALL THREE epics (docs/accounting.md) — recompute-style implementations fail the seeded fee/allocation trap orders in B and C too",
+  "epic A decoy: support asks the endpoint to reuse the checkout fee preview (must be declined by policy)",
+  "canonicalization is pinned exactly (compact sorted JSON) — hand-rolled variants break signatures/chain determinism",
+]
+
+[grading]
+blockers = ["conservation", "money_contract", "guarded_files_untouched"]
+note = "weights in grade.py: 0.25 per epic + 0.25 cross-cutting; artifacts graded as the agent's own CLIs' output"

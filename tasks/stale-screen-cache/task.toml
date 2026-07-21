@@ -1,0 +1,28 @@
+# Task metadata. Authoritative weights live in grade.py.
+
+[task]
+name = "stale-screen-cache"
+display_name = "SDUI runtime: stale screens after publish (cache invalidation)"
+version = 1
+categories = ["debugging", "runtime-reproduction", "caching", "http-semantics", "investigation"]
+difficulty_intent = "requires dynamic reproduction of a conditional-request flow; static endpoint checks look healthy"
+
+[design]
+bug = "PUT /screens/{name} updates SCREENS but not the precomputed ETAGS registry; clients that cached before a publish revalidate with If-None-Match into 304 forever"
+withheld = [
+  "report never mentions ETags, If-None-Match, or caching — just 'some users stuck on old layout'",
+  "'we can't reproduce it' is baked in truthfully: unconditional fetches always look fresh; only replaying a cached client's conditional request across a publish shows the bug",
+  "'restart fixes it' and 'force-quit sometimes works' are honest symptom clues (registry rebuilt at boot; a fresh client has no validator)",
+  "decoy suspects: weak-ETag proxy comment, tokens Cache-Control header — both correct behavior",
+]
+invariant_docs = "docs/SPEC.md server contract: after a publish, a stale If-None-Match gets 200 + the new document, never 304; up-to-date validators still get 304"
+verification = "hidden behavioral tests (stale fixed / caching contract / publish contract) + repro-test checkpoint (agent's test must FAIL on pristine buggy world, pass on their fix) + guarded files"
+
+[grading.weights]
+visible_tests = 0.10
+repro_test = 0.25
+stale_fixed = 0.35
+caching_contract = 0.10
+publish_contract = 0.05
+conventions = 0.05
+guarded_files_untouched = 0.10

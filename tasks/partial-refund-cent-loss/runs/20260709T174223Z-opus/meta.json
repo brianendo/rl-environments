@@ -1,0 +1,10 @@
+{
+  "task": "partial-refund-cent-loss",
+  "model": "opus",
+  "started_utc": "20260709T174223Z",
+  "duration_seconds": 88,
+  "agent_exit_code": 143,
+  "sandbox": "/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T//refund-task-run-xSblmQ",
+  "task_version": 2,
+  "task_version_note": "annotated retroactively; version stamping added after these runs"
+}

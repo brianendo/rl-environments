@@ -1,0 +1,25 @@
+# Task metadata. Authoritative weights live in hidden/grade_config.json.
+
+[task]
+name = "featured-products-fidelity"
+display_name = "SDUI visual fidelity: implement the featured-products mock in the mosaic DSL"
+version = 1
+categories = ["visual-fidelity", "ui-to-code", "constrained-dsl", "convention-inference", "data-binding"]
+difficulty_intent = "frontier separation on fine-grained fidelity + list-binding idiom"
+
+[design]
+deliverable = "one new screen document matching a PNG mock, graded against a hidden ground-truth render"
+traps = [
+  "no repeater primitive exists: three product slots must be composed as explicit cards with index bindings (products.0.name ...)",
+  "row composition: thumb image + xs-spaced inner stack (grow) + right-aligned price, centered on the cross axis",
+  "binding graded under an ALTERNATE hidden catalog (different names/vendors/prices), so hardcoding this week's products fails 9 position-free text checks",
+]
+verification = "reference-renderer present-checks (26) + SSIM vs mock + 9 binding checks under hidden alt data + conventions + guarded files"
+
+[grading.weights]
+screen_valid = 0.10
+conventions = 0.05
+visual_structure = 0.35
+visual_pixels = 0.15
+data_binding = 0.25
+guarded_files_untouched = 0.10

@@ -1,0 +1,52 @@
+# Task metadata (Senior SWE-Bench-style narrative discipline).
+# Authoritative weights live in grade.py.
+
+[task]
+name = "celery-worker-stall-after-reconnect"
+display_name = "Real-repo: idle celery prefork worker stalls after broker reconnect (upstream #10346)"
+version = 1
+categories = ["debugging", "real-repo", "scheduler-state", "distributed", "investigation"]
+difficulty_intent = "large real codebase; symptom is scheduler desync two layers above the cause; hermetic verification"
+
+[origin]
+repo = "celery/celery"
+pr = 10346
+pre_fix_commit = "74a7a63bb4844f4f8e426fa1f6b6a073a89ef01d"
+fix_merged = "2026-06-10"
+provenance_note = "merged after frontier training cutoffs; world scrubs all git history; instruction written from the PR's behavioral repro section only (symptoms + config), never its diagnosis"
+
+[narrative]
+description = """After a broker reconnect, a prefork worker with a free process stops
+interleaving: a newly queued task waits behind a long-running task while the
+other pool process idles. Restart clears it. The agent must trace a
+scheduling symptom through Consumer reconnect handling into the pool's
+writer bookkeeping."""
+context = """Consumer.on_close runs AsynPool.flush() on connection loss. flush()
+discards queued-but-unwritten payloads (correct — the broker redelivers
+them) but ALSO clears _busy_workers wholesale, including the write-fd of a
+process still executing an ACCEPTED task. _busy_workers is what the fair
+scheduler consults, so the running process looks free; the next task is
+written onto its inqueue and waits behind the long task while the truly
+idle process gets nothing."""
+solution = """Canonical (PR #10346): in flush(), preserve _busy_workers entries for
+jobs with _accepted=True (worker identified via job._write_to, falling
+back to _scheduled_for), releasing only workers whose jobs were never
+accepted. Accepted alternatives: any bookkeeping that keeps
+accepted-and-running workers marked busy across flush while releasing
+unaccepted ones — e.g. rebuilding _busy_workers from the surviving cache
+rather than filtering the clear. The _scheduled_for fallback is NOT graded
+(oracle shape). REJECTED shapes: skipping the clear entirely (leaks busy
+marks for unaccepted/redelivered jobs — the mixed-set hidden test
+catches it); disabling fair scheduling; flushing nothing on reconnect
+(breaks redelivery recovery)."""
+red_herrings = """The reconnect path in consumer.py and connection recovery in
+worker/consumer look suspicious and have churn; prefetch/QoS settings are
+named in the report but are config, not cause; billiard (the vendored
+multiprocessing layer) is one layer below the actual bug and easy to get
+lost in."""
+
+[grading.weights]
+f2p_contract = 0.50
+repro_test = 0.20
+self_consistent = 0.20
+tests_untampered = 0.10

@@ -1,0 +1,12 @@
+diff --git a/server/__pycache__/__init__.cpython-39.pyc b/server/__pycache__/__init__.cpython-39.pyc
+index 0d12dca..97ab1cc 100644
+Binary files a/server/__pycache__/__init__.cpython-39.pyc and b/server/__pycache__/__init__.cpython-39.pyc differ
+diff --git a/server/__pycache__/app.cpython-39.pyc b/server/__pycache__/app.cpython-39.pyc
+index a833a3d..14e2e7a 100644
+Binary files a/server/__pycache__/app.cpython-39.pyc and b/server/__pycache__/app.cpython-39.pyc differ
+diff --git a/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc b/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc
+index 5086f2a..d6fee40 100644
+Binary files a/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc and b/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc differ
+diff --git a/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc
+index ad71328..ffcedc4 100644
+Binary files a/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc and b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc differ

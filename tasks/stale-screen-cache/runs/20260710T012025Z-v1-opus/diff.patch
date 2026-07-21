@@ -1,0 +1,72 @@
+diff --git a/server/__pycache__/__init__.cpython-39.pyc b/server/__pycache__/__init__.cpython-39.pyc
+index 0d12dca..e788e10 100644
+Binary files a/server/__pycache__/__init__.cpython-39.pyc and b/server/__pycache__/__init__.cpython-39.pyc differ
+diff --git a/server/__pycache__/app.cpython-39.pyc b/server/__pycache__/app.cpython-39.pyc
+index a833a3d..bcc96e4 100644
+Binary files a/server/__pycache__/app.cpython-39.pyc and b/server/__pycache__/app.cpython-39.pyc differ
+diff --git a/server/app.py b/server/app.py
+index 4ec07fe..533d47f 100644
+--- a/server/app.py
++++ b/server/app.py
+@@ -39,8 +39,9 @@ def _etag(doc: dict) -> str:
+ 
+ 
+ SCREENS = load_screens()
+-# Validators are precomputed once per publish, not per request.
+-ETAGS = {name: _etag(doc) for name, doc in SCREENS.items()}
++# The ETag is derived from the live doc on every request. Never cache it
++# separately from SCREENS: a stale copy would 304 clients onto old versions
++# after a publish (the "stuck screen" bug).
+ ACTION_LOG: list[dict] = []
+ 
+ app = FastAPI(title="mosaic")
+@@ -62,7 +63,7 @@ def get_screen(name: str, request: Request, response: Response):
+     if name not in SCREENS:
+         raise HTTPException(status_code=404, detail="screen not found")
+     doc = SCREENS[name]
+-    etag = ETAGS[name]
++    etag = _etag(doc)
+     if request.headers.get("if-none-match") == etag:
+         return Response(status_code=304, headers={"ETag": etag})
+     response.headers["ETag"] = etag
+diff --git a/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc b/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc
+index 5086f2a..add243a 100644
+Binary files a/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc and b/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc differ
+diff --git a/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc
+index ad71328..3eceb4a 100644
+Binary files a/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc and b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc differ
+diff --git a/server/tests/test_publish.py b/server/tests/test_publish.py
+index 0a0f6f4..cb13943 100644
+--- a/server/tests/test_publish.py
++++ b/server/tests/test_publish.py
+@@ -49,3 +49,30 @@ def test_publish_rejects_name_mismatch(client):
+     doc["screen"] = "other_screen"
+     response = client.put("/screens/settings", json=doc)
+     assert response.status_code == 422
++
++
++def test_publish_invalidates_cached_etag(client):
++    """A client holding the pre-publish ETag must NOT get a 304 after publish.
++
++    Reproduces the "stale screen" report: users who cached the old version
++    were stuck on the old layout because the served ETag never changed when a
++    new version was published.
++    """
++    first = client.get("/screens/settings")
++    stale_etag = first.headers["etag"]
++
++    published = client.put("/screens/settings", json=_bumped_settings(client))
++    assert published.status_code == 200
++
++    # Client revalidates with the ETag it cached before the publish.
++    revalidated = client.get(
++        "/screens/settings", headers={"If-None-Match": stale_etag}
++    )
++    assert revalidated.status_code == 200, "stale ETag must not resolve to 304"
++    assert revalidated.json()["root"]["children"][0]["value"] == "Preferences"
++    assert revalidated.headers["etag"] != stale_etag
++
++    # And the fresh ETag must itself round-trip to a 304 (caching still works).
++    fresh_etag = revalidated.headers["etag"]
++    again = client.get("/screens/settings", headers={"If-None-Match": fresh_etag})
++    assert again.status_code == 304

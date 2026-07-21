@@ -1,0 +1,33 @@
+{
+  "screen": "settings",
+  "version": 1,
+  "root": {
+    "type": "stack",
+    "padding": "$space.lg",
+    "spacing": "$space.sm",
+    "align": "stretch",
+    "children": [
+      { "type": "text", "value": "Settings", "style": "$type.title" },
+      { "type": "spacer", "size": "$space.md" },
+      {
+        "type": "row",
+        "spacing": "$space.sm",
+        "align": "center",
+        "children": [
+          { "type": "text", "value": "Notifications", "style": "$type.body", "grow": 1 },
+          { "type": "button", "label": "Manage", "action": "manage_notifications", "variant": "$button.secondary" }
+        ]
+      },
+      {
+        "type": "row",
+        "spacing": "$space.sm",
+        "align": "center",
+        "children": [
+          { "type": "text", "value": "Payment methods", "style": "$type.body", "grow": 1 },
+          { "type": "button", "label": "Edit", "action": "edit_payment_methods", "variant": "$button.secondary" }
+        ]
+      },
+      { "type": "text", "value": "mosaic demo build", "style": "$type.caption" }
+    ]
+  }
+}

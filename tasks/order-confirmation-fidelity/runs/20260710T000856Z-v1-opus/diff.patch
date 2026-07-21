@@ -1,0 +1,130 @@
+diff --git a/examples/screens/order_confirmation.json b/examples/screens/order_confirmation.json
+new file mode 100644
+index 0000000..13cc71d
+--- /dev/null
++++ b/examples/screens/order_confirmation.json
+@@ -0,0 +1,112 @@
++{
++  "screen": "order_confirmation",
++  "version": 1,
++  "data": { "source": "/api/orders/{order_id}" },
++  "root": {
++    "type": "stack",
++    "padding": "$space.lg",
++    "align": "stretch",
++    "children": [
++      {
++        "type": "stack",
++        "align": "center",
++        "spacing": "$space.xs",
++        "children": [
++          { "type": "text", "value": "Order confirmed", "style": "$type.title" },
++          { "type": "text", "value": "Order {order.id}", "style": "$type.caption" }
++        ]
++      },
++      { "type": "spacer", "size": "$space.xl" },
++      {
++        "type": "card",
++        "variant": "$card.tinted",
++        "padding": "$space.md",
++        "children": [
++          {
++            "type": "stack",
++            "spacing": "$space.sm",
++            "align": "stretch",
++            "children": [
++              {
++                "type": "row",
++                "spacing": "$space.sm",
++                "children": [
++                  { "type": "text", "value": "Subtotal", "style": "$type.body", "grow": 1 },
++                  { "type": "text", "bind": "order.subtotal_cents", "style": "$type.body", "format": "money" }
++                ]
++              },
++              {
++                "type": "row",
++                "spacing": "$space.sm",
++                "children": [
++                  { "type": "text", "value": "Discount", "style": "$type.body", "grow": 1 },
++                  { "type": "text", "bind": "order.discount_cents", "style": "$type.body", "format": "money" }
++                ]
++              },
++              {
++                "type": "row",
++                "spacing": "$space.sm",
++                "children": [
++                  { "type": "text", "value": "Total charged", "style": "$type.body_strong", "grow": 1 },
++                  { "type": "text", "bind": "order.total_cents", "style": "$type.body_strong", "format": "money" }
++                ]
++              }
++            ]
++          }
++        ]
++      },
++      { "type": "spacer", "size": "$space.md" },
++      {
++        "type": "row",
++        "spacing": "$space.md",
++        "align": "stretch",
++        "children": [
++          {
++            "type": "card",
++            "variant": "$card.default",
++            "padding": "$space.md",
++            "grow": 1,
++            "children": [
++              {
++                "type": "stack",
++                "spacing": "$space.xs",
++                "align": "start",
++                "children": [
++                  { "type": "text", "bind": "order.status", "style": "$type.body_strong" },
++                  { "type": "text", "value": "Status", "style": "$type.caption" }
++                ]
++              }
++            ]
++          },
++          {
++            "type": "card",
++            "variant": "$card.default",
++            "padding": "$space.md",
++            "grow": 1,
++            "children": [
++              {
++                "type": "stack",
++                "spacing": "$space.xs",
++                "align": "start",
++                "children": [
++                  { "type": "text", "bind": "order.carrier", "style": "$type.body_strong" },
++                  { "type": "text", "value": "Carrier", "style": "$type.caption" }
++                ]
++              }
++            ]
++          }
++        ]
++      },
++      { "type": "spacer", "grow": 1 },
++      {
++        "type": "stack",
++        "align": "stretch",
++        "spacing": "$space.sm",
++        "children": [
++          { "type": "button", "label": "Track shipment", "action": "track_shipment", "variant": "$button.primary", "payload": { "order_id": "{order.id}" } },
++          { "type": "button", "label": "Back to home", "action": "back_to_home", "variant": "$button.secondary" }
++        ]
++      }
++    ]
++  }
++}
+diff --git a/server/__pycache__/__init__.cpython-39.pyc b/server/__pycache__/__init__.cpython-39.pyc
+new file mode 100644
+index 0000000..53b6596
+Binary files /dev/null and b/server/__pycache__/__init__.cpython-39.pyc differ
+diff --git a/server/__pycache__/app.cpython-39.pyc b/server/__pycache__/app.cpython-39.pyc
+new file mode 100644
+index 0000000..3e8571d
+Binary files /dev/null and b/server/__pycache__/app.cpython-39.pyc differ
+diff --git a/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..40c4d2d
+Binary files /dev/null and b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc differ

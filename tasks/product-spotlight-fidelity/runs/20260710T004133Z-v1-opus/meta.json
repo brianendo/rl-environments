@@ -1,0 +1,11 @@
+{
+  "task": "product-spotlight-fidelity",
+  "task_version": 1,
+  "task_commit": "de7421b",
+  "task_tree_dirty": true,
+  "model": "opus",
+  "started_utc": "20260710T004133Z",
+  "duration_seconds": 629,
+  "agent_exit_code": 0,
+  "sandbox": "/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T//product-task-run-ZRRzl4"
+}

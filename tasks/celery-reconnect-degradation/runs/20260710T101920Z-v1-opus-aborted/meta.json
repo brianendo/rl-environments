@@ -1,0 +1,12 @@
+{
+  "task": "celery-reconnect-degradation",
+  "task_version": 1,
+  "task_commit": "c64d681",
+  "task_tree_dirty": true,
+  "model": "opus",
+  "started_utc": "20260710T101920Z",
+  "duration_seconds": 14118,
+  "agent_exit_code": 1,
+  "sandbox": "/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T//crd-task-run-0Phvhg",
+  "invalid": "API connection dropped mid-run (2nd consecutive); no changes made; retry when quota pressure clears"
+}

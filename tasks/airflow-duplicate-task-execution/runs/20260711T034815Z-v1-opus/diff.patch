@@ -1,0 +1,142 @@
+diff --git a/airflow-core/src/airflow/jobs/scheduler_job_runner.py b/airflow-core/src/airflow/jobs/scheduler_job_runner.py
+index e9db762..20ba253 100644
+--- a/airflow-core/src/airflow/jobs/scheduler_job_runner.py
++++ b/airflow-core/src/airflow/jobs/scheduler_job_runner.py
+@@ -2766,7 +2766,7 @@ class SchedulerJobRunner(BaseJobRunner, LoggingMixin):
+                         .where(Job.state.is_distinct_from(JobState.RUNNING))
+                         .join(TI.dag_run)
+                         .where(DagRun.state == DagRunState.RUNNING)
+-                        .options(load_only(TI.dag_id, TI.task_id, TI.run_id))
++                        .options(load_only(TI.dag_id, TI.task_id, TI.run_id, TI.state, TI.last_heartbeat_at))
+                     )
+ 
+                     # Lock these rows, so that another scheduler can't try and adopt these too
+@@ -2782,6 +2782,26 @@ class SchedulerJobRunner(BaseJobRunner, LoggingMixin):
+                     for executor, tis in exec_to_tis.items():
+                         to_reset.extend(executor.try_adopt_task_instances(tis))
+ 
++                    # A task instance that is still running and emitting heartbeats is genuinely
++                    # alive even when the executor could not adopt it. This happens, for example,
++                    # when the scheduler that queued the task died after the task started running
++                    # but before it persisted the task's external_executor_id, leaving the
++                    # replacement scheduler unable to re-attach through the executor. Resetting such
++                    # a task would launch a second, duplicate execution, so we adopt it instead and
++                    # let the task-instance-heartbeat-timeout check clean it up if it later dies.
++                    heartbeat_limit_dttm = timezone.utcnow() - timedelta(
++                        seconds=self._task_instance_heartbeat_timeout_secs
++                    )
++                    to_reset = [
++                        ti
++                        for ti in to_reset
++                        if not (
++                            ti.state in (TaskInstanceState.RUNNING, TaskInstanceState.RESTARTING)
++                            and ti.last_heartbeat_at is not None
++                            and ti.last_heartbeat_at >= heartbeat_limit_dttm
++                        )
++                    ]
++
+                     reset_tis_message = []
+                     for ti in to_reset:
+                         reset_tis_message.append(repr(ti))
+diff --git a/airflow-core/tests/unit/jobs/test_scheduler_job.py b/airflow-core/tests/unit/jobs/test_scheduler_job.py
+index 84694b4..ec5a7db 100644
+--- a/airflow-core/tests/unit/jobs/test_scheduler_job.py
++++ b/airflow-core/tests/unit/jobs/test_scheduler_job.py
+@@ -2951,6 +2951,97 @@ class TestSchedulerJob:
+         session.refresh(dr)
+         assert dr.conf == {}
+ 
++    def test_adopt_or_reset_does_not_reset_running_ti_with_recent_heartbeat(
++        self, dag_maker, session, mock_executor
++    ):
++        """
++        A genuinely running task must never be reset, even when the executor cannot adopt it.
++
++        When the scheduler that queued a task dies after the task has started running but before
++        it persisted the task's ``external_executor_id``, a replacement scheduler cannot adopt the
++        task through the executor (``try_adopt_task_instances`` returns it as un-adopted). The task
++        is nevertheless alive and still emitting heartbeats, so resetting it would launch a second,
++        duplicate execution. Such a task must be adopted (re-assigned to the new scheduler) instead
++        of reset.
++        """
++        with dag_maker(
++            "test_adopt_or_reset_does_not_reset_running_ti_with_recent_heartbeat", session=session
++        ):
++            op1 = EmptyOperator(task_id="op1")
++
++        old_scheduler_job = Job()
++        session.add(old_scheduler_job)
++        session.flush()
++
++        dr = dag_maker.create_dagrun(run_type=DagRunType.SCHEDULED)
++        ti = dr.get_task_instance(task_id=op1.task_id, session=session)
++        ti.state = State.RUNNING
++        ti.queued_by_job_id = old_scheduler_job.id
++        # The task is alive and heartbeating, but its external_executor_id was never persisted
++        # (the scheduler that queued it died before processing the executor event).
++        ti.external_executor_id = None
++        ti.last_heartbeat_at = timezone.utcnow()
++        old_ti_id = ti.id
++        old_try_number = ti.try_number
++        session.commit()
++
++        # The executor cannot adopt the task (mirrors CeleryExecutor with no external_executor_id):
++        # every task instance handed to it is returned as un-adopted.
++        mock_executor.try_adopt_task_instances.side_effect = lambda tis: list(tis)
++
++        new_scheduler_job = Job()
++        self.job_runner = SchedulerJobRunner(job=new_scheduler_job, num_runs=0)
++        num_reset_tis = self.job_runner.adopt_or_reset_orphaned_tasks(session=session)
++
++        # The live task must not have been reset - resetting it would double-run it.
++        assert num_reset_tis == 0
++
++        ti.refresh_from_db(session=session)
++        assert ti.id == old_ti_id
++        assert ti.try_number == old_try_number
++        assert ti.state == State.RUNNING
++        # It should have been adopted by the new scheduler so its heartbeat is now monitored.
++        assert ti.queued_by_job_id == new_scheduler_job.id
++
++    def test_adopt_or_reset_still_resets_running_ti_with_stale_heartbeat(
++        self, dag_maker, session, mock_executor
++    ):
++        """
++        A genuinely orphaned running task (heartbeat timed out) must still be reset.
++
++        This guards the boundary of the double-run fix: only *live* (recently heartbeating) tasks
++        are protected from reset. A running task whose heartbeat has exceeded the timeout is
++        genuinely orphaned and must still be reset so it can be re-scheduled.
++        """
++        with dag_maker("test_adopt_or_reset_still_resets_running_ti_with_stale_heartbeat", session=session):
++            op1 = EmptyOperator(task_id="op1")
++
++        old_scheduler_job = Job()
++        session.add(old_scheduler_job)
++        session.flush()
++
++        dr = dag_maker.create_dagrun(run_type=DagRunType.SCHEDULED)
++        ti = dr.get_task_instance(task_id=op1.task_id, session=session)
++        ti.state = State.RUNNING
++        ti.queued_by_job_id = old_scheduler_job.id
++        ti.external_executor_id = None
++        # Heartbeat is well past the timeout - the task is genuinely orphaned, not alive.
++        from airflow.configuration import conf
++
++        timeout = conf.getint("scheduler", "task_instance_heartbeat_timeout")
++        ti.last_heartbeat_at = timezone.utcnow() - timedelta(seconds=timeout + 60)
++        session.commit()
++
++        mock_executor.try_adopt_task_instances.side_effect = lambda tis: list(tis)
++
++        new_scheduler_job = Job()
++        self.job_runner = SchedulerJobRunner(job=new_scheduler_job, num_runs=0)
++        num_reset_tis = self.job_runner.adopt_or_reset_orphaned_tasks(session=session)
++
++        assert num_reset_tis == 1
++        ti.refresh_from_db(session=session)
++        assert ti.state == State.NONE
++
+     def test_purge_without_heartbeat_skips_when_missing_dag_version(self, dag_maker, session, caplog):
+         with dag_maker("test_purge_without_heartbeat_skips_when_missing_dag_version", session=session):
+             EmptyOperator(task_id="task")

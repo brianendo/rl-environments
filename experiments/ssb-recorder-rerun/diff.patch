@@ -1,0 +1,761 @@
+diff --git a/src/prefect/server/AGENTS.md b/src/prefect/server/AGENTS.md
+index 5bc9345..5c828b3 100644
+--- a/src/prefect/server/AGENTS.md
++++ b/src/prefect/server/AGENTS.md
+@@ -43,6 +43,8 @@ alembic_revision("description")      # Create a new migration
+ 
+ - **`record_bulk_task_run_events` batches must be sorted by `task_run.id` before upserting.** In `services/task_run_recorder.py`, deduplicated task runs are sorted by ID before batching into key-grouped upsert groups. This enforces deterministic row-level lock acquisition order across all concurrent recorder instances. Removing or reordering this sort causes deadlocks when two recorders process overlapping task run sets simultaneously — each acquires locks in a different order and they wait on each other. Each batch preserves the sort established before splitting, so any refactor that re-batches or re-merges must re-sort.
+ 
++- **The task run recorder must route events through causal ordering (`handle_task_run_events`), never `record_bulk_task_run_events` directly.** A task run's Pending/Running/Completed events share one task run ID; the `consumer()` flush path runs on multiple concurrent loops, so without `preceding_event_confirmed` two events for the same task run can upsert concurrently. Concurrent inserts of the same ID race past the `ON CONFLICT (id)` arbiter and raise `UniqueViolationError` on `uq_task_run__flow_run_id_task_key_dynamic_key` instead. Each such failure burns one of `max_persist_retries` (default 5) — and with `batch_size > 1` the whole batch fails atomically — so under high task volume events exhaust their retries and are dropped, leaving task runs missing or stuck in stale states. Causal ordering parks followers until their leader is recorded (`EventArrivedEarly` is safe to ACK; parked events are reprocessed when the leader arrives or by the periodic lost-follower task).
++
+ ## Main Subsystems
+ 
+ - `api/` — FastAPI REST endpoints
+diff --git a/src/prefect/server/events/ordering/__init__.py b/src/prefect/server/events/ordering/__init__.py
+index 21ab68b..0181ee9 100644
+--- a/src/prefect/server/events/ordering/__init__.py
++++ b/src/prefect/server/events/ordering/__init__.py
+@@ -97,3 +97,15 @@ def get_triggers_causal_ordering() -> CausalOrdering:
+         )
+ 
+     return causal_ordering_module.CausalOrdering(scope="triggers")
++
++
++def get_task_run_recorder_causal_ordering() -> CausalOrdering:
++    import_path = get_current_settings().server.events.causal_ordering
++    causal_ordering_module = importlib.import_module(import_path)
++
++    if not isinstance(causal_ordering_module, CausalOrderingModule):
++        raise ValueError(
++            f"Module at {import_path} does not export a CausalOrdering class. Please check your server.events.causal_ordering setting."
++        )
++
++    return causal_ordering_module.CausalOrdering(scope="task-run-recorder")
+diff --git a/src/prefect/server/services/task_run_recorder.py b/src/prefect/server/services/task_run_recorder.py
+index 6fd6539..de4e003 100644
+--- a/src/prefect/server/services/task_run_recorder.py
++++ b/src/prefect/server/services/task_run_recorder.py
+@@ -1,7 +1,8 @@
+ from __future__ import annotations
+ 
+ import asyncio
+-from contextlib import asynccontextmanager
++from contextlib import AsyncExitStack, asynccontextmanager
++from datetime import timedelta
+ from typing import TYPE_CHECKING, Any, AsyncGenerator, NoReturn, Optional
+ from uuid import UUID
+ 
+@@ -16,6 +17,11 @@ from prefect.server.database import (
+     db_injector,
+     provide_database_interface,
+ )
++from prefect.server.events.ordering import (
++    EventArrivedEarly,
++    get_task_run_recorder_causal_ordering,
++)
++from prefect.server.events.ordering.memory import EventBeingProcessed
+ from prefect.server.events.schemas.events import ReceivedEvent
+ from prefect.server.schemas.core import TaskRun
+ from prefect.server.schemas.states import State
+@@ -246,6 +252,71 @@ async def record_bulk_task_run_events(events: list[ReceivedEvent]) -> None:
+         await session.commit()
+ 
+ 
++async def handle_task_run_events(events: list[ReceivedEvent], depth: int = 0) -> None:
++    to_insert = []
++
++    for event in events:
++        try:
++            async with AsyncExitStack() as stack:
++                await stack.enter_async_context(
++                    get_task_run_recorder_causal_ordering().preceding_event_confirmed(
++                        record_task_run_event, event, depth=depth
++                    )
++                )
++        except EventArrivedEarly:
++            # We're safe to ACK this message because it has been parked by the
++            # causal ordering mechanism and will be reprocessed when the preceding
++            # event arrives.
++            continue
++        except EventBeingProcessed:
++            pass
++
++        to_insert.append(event)
++
++    logger.debug(
++        f"Recording {len(to_insert)} task run events in bulk ({len(events)} total events received, {len(events) - len(to_insert)} parked for causal ordering)"
++    )
++    await record_bulk_task_run_events(to_insert)
++    logger.debug(f"Finished recording {len(to_insert)} bulk task run events")
++
++
++async def record_lost_follower_task_run_events() -> None:
++    ordering = get_task_run_recorder_causal_ordering()
++    events = await ordering.get_lost_followers()
++
++    for event in events:
++        logger.debug("Processing lost follower event %s", event.id)
++        # Temporarily skip events that are older than 24 hours
++        # this is to avoid processing a large backlog of events
++        # that are potentially sitting in the waitlist while
++        # we were not processing lost followers
++        if event.occurred < prefect.types._datetime.now("UTC") - timedelta(hours=24):
++            await ordering.forget_follower(event)
++            continue
++
++        await record_task_run_event(event)
++        await ordering.forget_follower(event)
++
++
++async def periodically_process_followers(periodic_granularity: timedelta) -> None:
++    """Periodically process followers that are waiting on a leader event that never arrived"""
++
++    logger.info(
++        "Starting periodically process followers task every %s seconds",
++        periodic_granularity.total_seconds(),
++    )
++    while True:
++        try:
++            await record_lost_follower_task_run_events()
++        except asyncio.CancelledError:
++            logger.info("Periodically process followers task cancelled")
++            return
++        except Exception:
++            logger.exception("Error running periodically process followers task")
++        finally:
++            await asyncio.sleep(periodic_granularity.total_seconds())
++
++
+ class RetryableEvent(BaseModel):
+     event: ReceivedEvent
+     persist_attempts: int = 0
+@@ -261,6 +332,10 @@ async def consumer(
+         f"Creating TaskRunRecorder consumer with batch size {write_batch_size} and flush every {flush_every} seconds"
+     )
+ 
++    record_lost_followers_task = asyncio.create_task(
++        periodically_process_followers(periodic_granularity=timedelta(seconds=5))
++    )
++
+     queue: asyncio.Queue[RetryableEvent] = asyncio.Queue()
+ 
+     async def flush() -> None:
+@@ -272,7 +347,7 @@ async def consumer(
+             batch.append(await queue.get())
+ 
+         try:
+-            await record_bulk_task_run_events([item.event for item in batch])
++            await handle_task_run_events([item.event for item in batch])
+         except Exception:
+             dropped = 0
+             to_retry = 0
+@@ -329,7 +404,12 @@ async def consumer(
+     try:
+         yield message_handler
+     finally:
++        record_lost_followers_task.cancel()
+         periodic_flush.cancel()
++        try:
++            await record_lost_followers_task
++        except asyncio.CancelledError:
++            logger.info("Periodically process followers task cancelled successfully")
+ 
+         if queue.qsize():
+             await flush()
+diff --git a/ssb_verify/pytest.ini b/ssb_verify/pytest.ini
+deleted file mode 100644
+index 2f4c80e..0000000
+--- a/ssb_verify/pytest.ini
++++ /dev/null
+@@ -1,2 +0,0 @@
+-[pytest]
+-asyncio_mode = auto
+diff --git a/ssb_verify/verify.py b/ssb_verify/verify.py
+deleted file mode 100644
+index a7e93f6..0000000
+--- a/ssb_verify/verify.py
++++ /dev/null
+@@ -1,375 +0,0 @@
+-"""Behavioral verifier for prefect-fix-task-run-recorder.
+-
+-The ``task_run`` table has TWO uniqueness constraints: the primary key ``id``
+-and a natural-key unique index over ``(flow_run_id, task_key, dynamic_key)``.
+-When the recorder resolves only ``id`` conflicts, two events describing the
+-SAME logical run (same natural key) but carrying DIFFERENT ids collide on the
+-natural-key index and raise ``IntegrityError`` — the task run is lost or left
+-stale. A correct fix reconciles BOTH constraints into a single surviving run
+-carrying the latest state, with state-history rows attributed to the surviving
+-canonical id. The tests below assert that contract, which is why they check
+-survivor identity and state-history attribution rather than any internal
+-reconciliation mechanism.
+-
+-The verifier couples only to pre-existing, stable public symbols
+-(``record_bulk_task_run_events`` plus the ``read_task_run`` /
+-``read_task_run_states`` read-backs), so any correct fix passes regardless of
+-how it groups or coalesces conflicts.
+-
+-Fixtures are self-contained because the repo's test conftest is not in scope
+-when this file is collected from /tests/verify/; they mirror the repo's
+-``session`` / ``flow_run`` fixtures. The in-memory SQLite database is shared
+-across sessions via the ``provide_database_interface()`` singleton, exactly as
+-the repo's own recorder tests rely on.
+-"""
+-
+-from __future__ import annotations
+-
+-from datetime import datetime, timedelta, timezone
+-from uuid import UUID, uuid4
+-
+-import pytest
+-from sqlalchemy.ext.asyncio import AsyncSession
+-
+-from prefect.server import models, schemas
+-from prefect.server.database import provide_database_interface
+-from prefect.server.events.schemas.events import ReceivedEvent
+-from prefect.server.models.task_run_states import read_task_run_states
+-from prefect.server.models.task_runs import read_task_run
+-from prefect.server.schemas.states import StateType
+-from prefect.server.services import task_run_recorder
+-
+-
+-@pytest.fixture
+-async def session():
+-    """An AsyncSession bound to the configured test database.
+-
+-    Test-mode env (PREFECT_TESTING_TEST_MODE / UNIT_TEST_MODE, set by
+-    tests/test-setup.sh) selects the in-memory SQLite backend. The recorder
+-    opens its OWN session via ``provide_database_interface()`` and commits;
+-    because the engine is cached on the singleton interface, both sessions
+-    observe the same database. Call ``session.expire_all()`` before reading
+-    back data the recorder committed on its own session.
+-    """
+-    db = provide_database_interface()
+-    await db.create_db()
+-    s = await db.session()
+-    async with s:
+-        yield s
+-
+-
+-@pytest.fixture
+-async def flow_run(session: AsyncSession):
+-    """A freshly-created flow run with a unique flow_run id per test.
+-
+-    A unique flow_run id keeps each test's natural key
+-    ``(flow_run_id, task_key, dynamic_key)`` distinct, so the shared
+-    in-memory database carries no cross-test natural-key collisions.
+-    """
+-    flow = await models.flows.create_flow(
+-        session=session,
+-        flow=schemas.core.Flow(name=f"verify-flow-{uuid4()}"),
+-    )
+-    await session.commit()
+-    fr = await models.flow_runs.create_flow_run(
+-        session=session,
+-        flow_run=schemas.core.FlowRun(flow_id=flow.id, flow_version="0.1"),
+-    )
+-    await session.commit()
+-    return fr
+-
+-
+-def make_event_with_flow_run(
+-    task_run_id: str,
+-    flow_run_id: str,
+-    task_key: str,
+-    dynamic_key: str,
+-    state_ts: datetime,
+-    state_type: StateType = StateType.RUNNING,
+-) -> ReceivedEvent:
+-    """Build a client-orchestrated task-run event tied to a flow run.
+-
+-    Matches what the recorder parses in ``task_run_from_event``: the task-run
+-    id lives in the resource id, the flow run is a related resource in the
+-    ``flow-run`` role, and the natural-key fields (task_key, dynamic_key) plus
+-    the validated state live in the payload.
+-    """
+-    state_ts_str = state_ts.isoformat()
+-    return ReceivedEvent(
+-        occurred=state_ts_str,
+-        event=f"prefect.task-run.{state_type.name.title()}",
+-        resource={
+-            "prefect.resource.id": f"prefect.task-run.{task_run_id}",
+-            "prefect.resource.name": "test-task-run",
+-            "prefect.state-message": "",
+-            "prefect.state-name": state_type.name.title(),
+-            "prefect.state-timestamp": state_ts_str,
+-            "prefect.state-type": state_type.name,
+-            "prefect.orchestration": "client",
+-        },
+-        related=[
+-            {
+-                "prefect.resource.id": f"prefect.flow-run.{flow_run_id}",
+-                "prefect.resource.role": "flow-run",
+-            },
+-        ],
+-        payload={
+-            "intended": {"from": "PENDING", "to": state_type.name},
+-            "validated_state": {
+-                "type": state_type.name,
+-                "name": state_type.name.title(),
+-                "message": "",
+-            },
+-            "task_run": {
+-                "name": "test-task-run",
+-                "task_key": task_key,
+-                "dynamic_key": dynamic_key,
+-            },
+-        },
+-        account=UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+-        workspace=UUID("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+-        received=state_ts_str,
+-        id=uuid4(),
+-        follows=None,
+-    )
+-
+-
+-def make_event_without_flow_run(
+-    task_run_id: str,
+-    task_key: str,
+-    dynamic_key: str,
+-    state_ts: datetime,
+-    state_type: StateType = StateType.RUNNING,
+-) -> ReceivedEvent:
+-    """Build a task-run event with NO related flow run.
+-
+-    Without a flow run id the natural key is not enforceable, so the recorder
+-    falls back to id-based upsert behavior.
+-    """
+-    state_ts_str = state_ts.isoformat()
+-    return ReceivedEvent(
+-        occurred=state_ts_str,
+-        event=f"prefect.task-run.{state_type.name.title()}",
+-        resource={
+-            "prefect.resource.id": f"prefect.task-run.{task_run_id}",
+-            "prefect.resource.name": "test-task-run",
+-            "prefect.state-message": "",
+-            "prefect.state-name": state_type.name.title(),
+-            "prefect.state-timestamp": state_ts_str,
+-            "prefect.state-type": state_type.name,
+-            "prefect.orchestration": "client",
+-        },
+-        related=[],
+-        payload={
+-            "intended": {"from": "PENDING", "to": state_type.name},
+-            "validated_state": {
+-                "type": state_type.name,
+-                "name": state_type.name.title(),
+-                "message": "",
+-            },
+-            "task_run": {
+-                "name": "test-task-run",
+-                "task_key": task_key,
+-                "dynamic_key": dynamic_key,
+-            },
+-        },
+-        account=UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+-        workspace=UUID("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+-        received=state_ts_str,
+-        id=uuid4(),
+-        follows=None,
+-    )
+-
+-
+-async def test_sequential_natural_key_conflict_updates_existing(
+-    session: AsyncSession, flow_run
+-):
+-    """Two events for the SAME logical run (same flow_run_id/task_key/
+-    dynamic_key) but DIFFERENT ids, recorded in two SEPARATE recorder calls
+-    with increasing state timestamps, must reconcile into one surviving run at
+-    the LATEST state — not raise IntegrityError and lose the run.
+-
+-    Pre-fix this fails: the second call raises
+-    ``sqlite3.IntegrityError: UNIQUE constraint failed:
+-    task_run.flow_run_id, task_run.task_key, task_run.dynamic_key``.
+-    """
+-    flow_run_id = str(flow_run.id)
+-    task_key, dynamic_key = "my_task-abcdefg", "3"
+-    base = datetime(2024, 1, 1, 0, 0, 0, 0, tzinfo=timezone.utc)
+-    first_id, second_id = str(uuid4()), str(uuid4())
+-
+-    await task_run_recorder.record_bulk_task_run_events(
+-        [
+-            make_event_with_flow_run(
+-                first_id, flow_run_id, task_key, dynamic_key, base, StateType.PENDING
+-            )
+-        ]
+-    )
+-    await task_run_recorder.record_bulk_task_run_events(
+-        [
+-            make_event_with_flow_run(
+-                second_id,
+-                flow_run_id,
+-                task_key,
+-                dynamic_key,
+-                base + timedelta(minutes=1),
+-                StateType.RUNNING,
+-            )
+-        ]
+-    )
+-
+-    session.expire_all()
+-    surviving = await read_task_run(session=session, task_run_id=first_id)
+-    assert surviving is not None, "the first (existing) task run must survive"
+-    assert surviving.state_type == StateType.RUNNING, (
+-        "surviving run must reflect the LATEST state, not the stale one"
+-    )
+-
+-    duplicate = await read_task_run(session=session, task_run_id=second_id)
+-    assert duplicate is None, "the conflicting id must not create a second run"
+-
+-    states = await read_task_run_states(session, surviving.id)
+-    assert [s.type for s in states] == [StateType.PENDING, StateType.RUNNING]
+-    assert {s.task_run_id for s in states} == {surviving.id}
+-    assert {s.state_details.task_run_id for s in states} == {surviving.id}
+-
+-
+-async def test_same_batch_natural_key_coalesced(session: AsyncSession, flow_run):
+-    """Two events for the SAME logical run (same natural key, different ids,
+-    increasing timestamps) delivered WITHIN A SINGLE batch must be coalesced
+-    into one surviving run at the latest state, rather than triggering a
+-    natural-key IntegrityError that loses the whole batch.
+-
+-    The test is agnostic about WHICH of the two freshly-minted client ids
+-    becomes the canonical survivor — a fix may coalesce onto the earliest or
+-    the latest incoming id. It asserts only the contract: exactly one run
+-    survives for the natural key, it carries the LATEST state, and its full
+-    state history is attributed to the surviving id.
+-
+-    Pre-fix this fails (batch-level natural-key collision).
+-    """
+-    flow_run_id = str(flow_run.id)
+-    task_key, dynamic_key = "batch_task-x", "7"
+-    base = datetime(2024, 1, 1, 0, 0, 0, 0, tzinfo=timezone.utc)
+-    first_id, second_id = str(uuid4()), str(uuid4())
+-
+-    await task_run_recorder.record_bulk_task_run_events(
+-        [
+-            make_event_with_flow_run(
+-                first_id, flow_run_id, task_key, dynamic_key, base, StateType.PENDING
+-            ),
+-            make_event_with_flow_run(
+-                second_id,
+-                flow_run_id,
+-                task_key,
+-                dynamic_key,
+-                base + timedelta(minutes=1),
+-                StateType.RUNNING,
+-            ),
+-        ]
+-    )
+-
+-    session.expire_all()
+-    # The fix may coalesce onto EITHER incoming id; exactly one must survive.
+-    by_id = {
+-        first_id: await read_task_run(session=session, task_run_id=first_id),
+-        second_id: await read_task_run(session=session, task_run_id=second_id),
+-    }
+-    survivors = [tr for tr in by_id.values() if tr is not None]
+-    assert len(survivors) == 1, (
+-        "exactly one run must survive the same-batch natural-key collision, "
+-        f"got {len(survivors)}"
+-    )
+-    surviving = survivors[0]
+-    assert surviving.state_type == StateType.RUNNING, (
+-        "surviving run must reflect the LATEST state in the batch"
+-    )
+-
+-    states = await read_task_run_states(session, surviving.id)
+-    assert [s.type for s in states] == [StateType.PENDING, StateType.RUNNING]
+-    assert {s.task_run_id for s in states} == {surviving.id}
+-    assert {s.state_details.task_run_id for s in states} == {surviving.id}
+-
+-
+-async def test_id_conflict_updates_existing(session: AsyncSession, flow_run):
+-    """The pre-existing behavior for repeated events sharing the SAME task-run
+-    id must be preserved: the later event (by state timestamp) wins, updating
+-    the run's recorded fields and state. This path already worked pre-fix and
+-    must not regress.
+-    """
+-    flow_run_id = str(flow_run.id)
+-    task_run_id = str(uuid4())
+-    base = datetime(2024, 1, 1, 0, 0, 0, 0, tzinfo=timezone.utc)
+-
+-    await task_run_recorder.record_bulk_task_run_events(
+-        [
+-            make_event_with_flow_run(
+-                task_run_id,
+-                flow_run_id,
+-                "old-task-key",
+-                "old-dynamic-key",
+-                base,
+-                StateType.PENDING,
+-            )
+-        ]
+-    )
+-    await task_run_recorder.record_bulk_task_run_events(
+-        [
+-            make_event_with_flow_run(
+-                task_run_id,
+-                flow_run_id,
+-                "new-task-key",
+-                "new-dynamic-key",
+-                base + timedelta(minutes=1),
+-                StateType.RUNNING,
+-            )
+-        ]
+-    )
+-
+-    session.expire_all()
+-    tr = await read_task_run(session=session, task_run_id=task_run_id)
+-    assert tr is not None
+-    assert tr.task_key == "new-task-key"
+-    assert tr.dynamic_key == "new-dynamic-key"
+-    assert tr.state_type == StateType.RUNNING
+-
+-    states = await read_task_run_states(session, tr.id)
+-    assert [s.type for s in states] == [StateType.PENDING, StateType.RUNNING]
+-    assert {s.state_details.task_run_id for s in states} == {tr.id}
+-
+-
+-async def test_no_flow_run_id_upserts_by_id(session: AsyncSession):
+-    """Task runs WITHOUT a flow run id (natural key not enforceable) must still
+-    be recorded and updated by id. The fix must not break this fallback path.
+-    """
+-    task_run_id = str(uuid4())
+-    base = datetime(2024, 1, 1, 0, 0, 0, 0, tzinfo=timezone.utc)
+-
+-    await task_run_recorder.record_bulk_task_run_events(
+-        [
+-            make_event_without_flow_run(
+-                task_run_id, "lonely-task", "0", base, StateType.PENDING
+-            )
+-        ]
+-    )
+-    await task_run_recorder.record_bulk_task_run_events(
+-        [
+-            make_event_without_flow_run(
+-                task_run_id,
+-                "lonely-task",
+-                "0",
+-                base + timedelta(minutes=1),
+-                StateType.RUNNING,
+-            )
+-        ]
+-    )
+-
+-    session.expire_all()
+-    tr = await read_task_run(session=session, task_run_id=task_run_id)
+-    assert tr is not None
+-    assert tr.flow_run_id is None
+-    assert tr.state_type == StateType.RUNNING
+-
+-    states = await read_task_run_states(session, tr.id)
+-    assert [s.type for s in states] == [StateType.PENDING, StateType.RUNNING]
+-    assert {s.state_details.task_run_id for s in states} == {tr.id}
+diff --git a/ssb_verify/verify.toml b/ssb_verify/verify.toml
+deleted file mode 100644
+index 2057140..0000000
+--- a/ssb_verify/verify.toml
++++ /dev/null
+@@ -1,3 +0,0 @@
+-[pytest]
+-command = "uv run pytest"
+-timeout = 540
+diff --git a/tests/server/services/test_task_run_recorder.py b/tests/server/services/test_task_run_recorder.py
+index 2326fa0..56d5357 100644
+--- a/tests/server/services/test_task_run_recorder.py
++++ b/tests/server/services/test_task_run_recorder.py
+@@ -3,13 +3,14 @@ from datetime import datetime, timedelta, timezone
+ from itertools import permutations
+ from pathlib import Path
+ from typing import AsyncGenerator
+-from unittest.mock import patch
++from unittest.mock import AsyncMock, patch
+ from uuid import UUID, uuid4
+ 
+ import pytest
+ from sqlalchemy.ext.asyncio import AsyncSession
+ from sqlalchemy.sql.dml import Insert
+ 
++from prefect.server.events.ordering import PRECEDING_EVENT_LOOKBACK
+ from prefect.server.events.schemas.events import ReceivedEvent
+ from prefect.server.models.flow_runs import create_flow_run
+ from prefect.server.models.task_run_states import (
+@@ -798,6 +799,137 @@ async def test_task_run_recorder_sends_repeated_failed_messages_to_dead_letter(
+         pass
+ 
+ 
++async def test_record_lost_follower_task_run_events_skips_old_events(
++    monkeypatch: pytest.MonkeyPatch,
++):
++    frozen_now = now("UTC")
++
++    old_event = ReceivedEvent(
++        occurred=frozen_now - timedelta(days=1, minutes=1),
++        received=frozen_now - timedelta(days=1),
++        resource={
++            "prefect.resource.id": "prefect.old.12345",
++        },
++        event="old.event",
++        follows=uuid4(),
++        id=uuid4(),
++    )
++
++    get_lost_followers_mock = AsyncMock()
++    get_lost_followers_mock.return_value = [old_event]
++    monkeypatch.setattr(
++        "prefect.server.events.ordering.CausalOrdering.get_lost_followers",
++        get_lost_followers_mock,
++    )
++    record_task_run_event_mock = AsyncMock()
++    monkeypatch.setattr(
++        "prefect.server.services.task_run_recorder.record_task_run_event",
++        record_task_run_event_mock,
++    )
++
++    await task_run_recorder.record_lost_follower_task_run_events()
++    record_task_run_event_mock.assert_not_awaited()
++
++
++async def test_record_lost_follower_task_run_events_cleans_up_follower(
++    monkeypatch: pytest.MonkeyPatch,
++):
++    """Test that processing a lost follower also calls forget_follower to clean up
++    Redis keys (event:X, followers:Y).
++
++    This is a regression test for a bug where record_lost_follower_task_run_events
++    called record_task_run_event but never forget_follower, leaving orphaned Redis
++    keys permanently.
++    """
++    frozen_now = now("UTC")
++
++    event = ReceivedEvent(
++        occurred=frozen_now - timedelta(minutes=5),
++        received=frozen_now - timedelta(minutes=5),
++        resource={
++            "prefect.resource.id": "prefect.task-run.12345",
++        },
++        event="prefect.task-run.Running",
++        follows=uuid4(),
++        id=uuid4(),
++    )
++
++    mock_ordering = AsyncMock()
++    mock_ordering.get_lost_followers.return_value = [event]
++
++    monkeypatch.setattr(
++        "prefect.server.services.task_run_recorder.get_task_run_recorder_causal_ordering",
++        lambda: mock_ordering,
++    )
++    record_task_run_event_mock = AsyncMock()
++    monkeypatch.setattr(
++        "prefect.server.services.task_run_recorder.record_task_run_event",
++        record_task_run_event_mock,
++    )
++
++    await task_run_recorder.record_lost_follower_task_run_events()
++
++    record_task_run_event_mock.assert_awaited_once_with(event)
++    mock_ordering.forget_follower.assert_awaited_once_with(event)
++
++
++async def test_lost_followers_are_recorded(monkeypatch: pytest.MonkeyPatch):
++    frozen_now = now("UTC")
++    event = ReceivedEvent(
++        occurred=(frozen_now - PRECEDING_EVENT_LOOKBACK) + timedelta(seconds=2),
++        received=(frozen_now - PRECEDING_EVENT_LOOKBACK) + timedelta(seconds=4),
++        event="prefect.task-run.Running",
++        resource={
++            "prefect.resource.id": f"prefect.task-run.{str(uuid4())}",
++            "prefect.state-name": "Running",
++            "prefect.state-type": "RUNNING",
++            "prefect.state-timestamp": (
++                (frozen_now - PRECEDING_EVENT_LOOKBACK) + timedelta(seconds=2)
++            ).isoformat(),
++        },
++        payload={
++            "validated_state": {"type": "RUNNING", "name": "Running", "message": ""},
++            "task_run": {
++                "name": "lost_follower_task",
++                "task_key": "lost-follower-task-xyz",
++                "dynamic_key": "lost-follower-task-xyz-123",
++            },
++        },
++        follows=uuid4(),
++        id=uuid4(),
++    )
++    # record a follower that never sees its leader
++    await task_run_recorder.handle_task_run_events([event])
++
++    record_task_run_event_mock = AsyncMock()
++    monkeypatch.setattr(
++        "prefect.server.services.task_run_recorder.record_task_run_event",
++        record_task_run_event_mock,
++    )
++
++    # move time forward so we can record the lost follower
++    with patch("prefect.types._datetime.now") as the_future:
++        the_future.return_value = frozen_now + (PRECEDING_EVENT_LOOKBACK * 2)
++        await task_run_recorder.record_lost_follower_task_run_events()
++
++    record_task_run_event_mock.assert_awaited_with(event)
++
++
++async def test_lost_followers_are_recorded_periodically(
++    monkeypatch: pytest.MonkeyPatch,
++):
++    record_lost_follower_task_run_events_mock = AsyncMock()
++    monkeypatch.setattr(
++        "prefect.server.services.task_run_recorder.record_lost_follower_task_run_events",
++        record_lost_follower_task_run_events_mock,
++    )
++    async with task_run_recorder.consumer(
++        write_batch_size=1, flush_every=1, max_persist_retries=5
++    ):
++        await asyncio.sleep(1)
++        assert record_lost_follower_task_run_events_mock.await_count >= 1
++
++
+ async def test_batch_recording_of_task_run_events(
+     session: AsyncSession,
+     pending_event: ReceivedEvent,
+@@ -1091,18 +1223,18 @@ async def test_event_retried_on_persist_failure(
+     monkeypatch: pytest.MonkeyPatch,
+     caplog: pytest.LogCaptureFixture,
+ ):
+-    """Test that events are retried when record_bulk_task_run_events fails."""
++    """Test that events are retried when handle_task_run_events fails."""
+     call_count = 0
+ 
+-    async def mock_record_bulk(events):
++    async def mock_handle_task_run_events(events, depth=0):
+         nonlocal call_count
+         call_count += 1
+         if call_count == 1:
+             raise Exception("Simulated DB failure")
+ 
+     monkeypatch.setattr(
+-        "prefect.server.services.task_run_recorder.record_bulk_task_run_events",
+-        mock_record_bulk,
++        "prefect.server.services.task_run_recorder.handle_task_run_events",
++        mock_handle_task_run_events,
+     )
+ 
+     async with task_run_recorder.consumer(
+@@ -1125,14 +1257,14 @@ async def test_event_dropped_after_max_retries_exceeded(
+     """Test that events are dropped after exceeding max_persist_retries."""
+     call_count = 0
+ 
+-    async def mock_record_bulk(events):
++    async def mock_handle_task_run_events(events, depth=0):
+         nonlocal call_count
+         call_count += 1
+         raise Exception("Simulated persistent DB failure")
+ 
+     monkeypatch.setattr(
+-        "prefect.server.services.task_run_recorder.record_bulk_task_run_events",
+-        mock_record_bulk,
++        "prefect.server.services.task_run_recorder.handle_task_run_events",
++        mock_handle_task_run_events,
+     )
+ 
+     async with task_run_recorder.consumer(

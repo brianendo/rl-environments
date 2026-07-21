@@ -1,0 +1,527 @@
+diff --git a/src/prefect/server/AGENTS.md b/src/prefect/server/AGENTS.md
+index 5bc9345..937d367 100644
+--- a/src/prefect/server/AGENTS.md
++++ b/src/prefect/server/AGENTS.md
+@@ -41,7 +41,9 @@ alembic_revision("description")      # Create a new migration
+ 
+ - **`update_deployment` uses `model_fields_set` to distinguish explicit `None` from "not provided" for `work_pool_name`.** In `models/deployments.py`, when `deployment.work_pool_name is None` AND `"work_pool_name" in deployment.model_fields_set`, the work queue association is cleared (`work_queue_id = None`). If `work_pool_name` is simply absent from `model_fields_set`, the existing work pool association is left intact. This is the intentional counterpart to the Pydantic v2 null-overwrite pitfall above — here the explicit `model_fields_set` entry signals *desired* clearing. `RunnerDeployment` factory methods omit `None`-valued work pool fields from constructor kwargs; `Runner.add_flow()` then post-assigns `None` to opt into clearing. Follow this same pattern for any future field that should distinguish "clear it" from "leave it alone."
+ 
+-- **`record_bulk_task_run_events` batches must be sorted by `task_run.id` before upserting.** In `services/task_run_recorder.py`, deduplicated task runs are sorted by ID before batching into key-grouped upsert groups. This enforces deterministic row-level lock acquisition order across all concurrent recorder instances. Removing or reordering this sort causes deadlocks when two recorders process overlapping task run sets simultaneously — each acquires locks in a different order and they wait on each other. Each batch preserves the sort established before splitting, so any refactor that re-batches or re-merges must re-sort.
++- **The task run recorder must reconcile BOTH `task_run` uniqueness constraints, not just `id`.** The `task_run` table has a primary key on `id` AND a unique index `uq_task_run__flow_run_id_task_key_dynamic_key` over `(flow_run_id, task_key, dynamic_key)`. Under load the same logical run can be reported via events carrying *different* ids but the same natural key (e.g. a recreated/retried submission). In `services/task_run_recorder.py`, `_persist_task_run_records` groups events by natural key (falling back to `id` when `flow_run_id`/`task_key`/`dynamic_key` are absent — NULL `flow_run_id` rows are distinct in the index), looks up the canonical id already assigned to each natural key, coalesces to a single surviving run at the latest state, and re-attributes every state-history row (including `state_details.task_run_id`) to that canonical id. An `on_conflict_do_update(index_elements=["id"])` upsert alone does NOT catch natural-key conflicts — it raises `IntegrityError`, which drops the whole batch and makes task runs go missing or stick on a stale state. Concurrent recorders that both mint a fresh id for the same new natural key still collide; the bulk path retries on `IntegrityError` so the loser re-reads and reconciles onto the winner.
++
++- **`_persist_task_run_records` upsert batches must be sorted by canonical `task_run` id before upserting.** Surviving runs are sorted by canonical ID before batching into key-grouped upsert groups. This enforces deterministic row-level lock acquisition order across all concurrent recorder instances. Removing or reordering this sort causes deadlocks when two recorders process overlapping task run sets simultaneously — each acquires locks in a different order and they wait on each other. Each batch preserves the sort established before splitting, so any refactor that re-batches or re-merges must re-sort.
+ 
+ ## Main Subsystems
+ 
+diff --git a/src/prefect/server/services/task_run_recorder.py b/src/prefect/server/services/task_run_recorder.py
+index 6fd6539..f159df9 100644
+--- a/src/prefect/server/services/task_run_recorder.py
++++ b/src/prefect/server/services/task_run_recorder.py
+@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
+ from typing import TYPE_CHECKING, Any, AsyncGenerator, NoReturn, Optional
+ from uuid import UUID
+ 
++import sqlalchemy as sa
+ from pydantic import BaseModel
+ from sqlalchemy.exc import IntegrityError
+ from sqlalchemy.ext.asyncio import AsyncSession
+@@ -43,26 +44,41 @@ DEFAULT_PERSIST_MAX_RETRIES = 5
+ 
+ @db_injector
+ async def _insert_task_run_states(
+-    db: PrefectDBInterface, session: AsyncSession, task_runs: list[TaskRun]
++    db: PrefectDBInterface,
++    session: AsyncSession,
++    states: list[tuple[UUID, State]],
+ ):
+-    if TYPE_CHECKING:
+-        for task_run in task_runs:
+-            assert task_run.state is not None
++    """Insert task run state history rows.
++
++    Each entry pairs a state with the canonical task run id it should be
++    attributed to. When two events describing the same logical run carry
++    different ids, their states are all attributed to the surviving canonical
++    id so the full history stays connected to the one run that survives.
++    """
++    if not states:
++        return
+ 
+     now = prefect.types._datetime.now("UTC")
+ 
++    values: list[dict[str, Any]] = []
++    for task_run_id, state in states:
++        # Re-attribute the state (and its denormalized state_details) to the
++        # canonical run id, since the incoming event may have carried a
++        # different, conflicting id.
++        state = state.model_copy(deep=True)
++        if state.state_details is not None:
++            state.state_details.task_run_id = task_run_id
++        values.append(
++            {
++                "created": now,
++                "task_run_id": task_run_id,
++                **state.model_dump(),
++            }
++        )
++
+     await session.execute(
+         db.queries.insert(db.TaskRunState)
+-        .values(
+-            [
+-                {
+-                    "created": now,
+-                    "task_run_id": task_run.id,
+-                    **task_run.state.model_dump(),
+-                }
+-                for task_run in task_runs
+-            ]
+-        )
++        .values(values)
+         .on_conflict_do_nothing(
+             index_elements=[
+                 "id",
+@@ -70,7 +86,7 @@ async def _insert_task_run_states(
+         )
+     )
+ 
+-    logger.debug(f"Recorded {len(task_runs)} task run state change(s)")
++    logger.debug(f"Recorded {len(values)} task run state change(s)")
+ 
+ 
+ def task_run_from_event(event: ReceivedEvent) -> TaskRun:
+@@ -132,49 +148,166 @@ def db_recordable_task_run_from_event(
+     }
+ 
+ 
+-async def record_task_run_event(event: ReceivedEvent, depth: int = 0) -> None:
+-    """Record a single task run event in the database"""
+-    db = provide_database_interface()
++def _natural_key(task_run: TaskRun) -> Optional[tuple[UUID, str, str]]:
++    """The natural key that identifies a logical task run.
+ 
+-    max_attempts = 2
+-    for attempt in range(1, max_attempts + 1):
+-        try:
+-            async with db.session_context() as session:
+-                task_run, task_run_dict = db_recordable_task_run_from_event(event)
++    The `task_run` table has two uniqueness constraints: the `id` primary key
++    and a unique index over `(flow_run_id, task_key, dynamic_key)`. Two events
++    may describe the same logical run (same natural key) while carrying
++    different ids -- e.g. a run recreated under load or a retried submission.
++    Reconciling only `id` conflicts leaves the natural-key index to raise an
++    `IntegrityError`, dropping the task run or leaving it stale.
+ 
+-                assert task_run.state is not None
++    Returns `None` when the natural key is not enforceable (no flow run, or a
++    missing task/dynamic key), in which case the recorder reconciles by id
++    alone -- the natural-key index treats NULL `flow_run_id` rows as distinct.
++    """
++    if (
++        task_run.flow_run_id is None
++        or task_run.task_key is None
++        or task_run.dynamic_key is None
++    ):
++        return None
++    return (task_run.flow_run_id, task_run.task_key, task_run.dynamic_key)
+ 
+-                now = prefect.types._datetime.now("UTC")
+ 
+-                await session.execute(
+-                    db.queries.insert(db.TaskRun)
+-                    .values(**task_run_dict | {"created": now})
+-                    .on_conflict_do_update(
+-                        index_elements=["id"],
+-                        set_={**task_run_dict | {"updated": now}},
+-                        where=db.TaskRun.state_timestamp < task_run.state.timestamp,
+-                    )
+-                )
+-
+-                await _insert_task_run_states(session, [task_run])
++@db_injector
++async def _persist_task_run_records(
++    db: PrefectDBInterface,
++    session: AsyncSession,
++    records: list[dict[str, Any]],
++) -> None:
++    """Reconcile a batch of parsed task-run events against BOTH uniqueness
++    constraints on the `task_run` table (the `id` primary key and the
++    `(flow_run_id, task_key, dynamic_key)` natural-key index) and persist the
++    resulting runs and their full state history.
++
++    Events that share a natural key but carry different ids are coalesced onto
++    a single surviving canonical run carrying the latest state; every state row
++    is attributed to that canonical id. This is what prevents the natural-key
++    index from raising `IntegrityError` and losing task runs under load.
++    """
++    now = prefect.types._datetime.now("UTC")
+ 
+-                await session.commit()
+-                return
+-        except IntegrityError:
+-            if attempt < max_attempts:
+-                logger.info(
+-                    "Retrying task_run upsert after IntegrityError (attempt %s/%s)",
+-                    attempt,
+-                    max_attempts,
++    # Look up the canonical id already assigned to each natural key so that a
++    # later event carrying a fresh id reconciles onto the existing run rather
++    # than colliding with it.
++    natural_keys = {
++        nk for record in records if (nk := _natural_key(record["task_run"])) is not None
++    }
++    existing_id_by_key: dict[tuple[UUID, str, str], UUID] = {}
++    if natural_keys:
++        result = await session.execute(
++            sa.select(
++                db.TaskRun.id,
++                db.TaskRun.flow_run_id,
++                db.TaskRun.task_key,
++                db.TaskRun.dynamic_key,
++            ).where(
++                sa.or_(
++                    *[
++                        sa.and_(
++                            db.TaskRun.flow_run_id == flow_run_id,
++                            db.TaskRun.task_key == task_key,
++                            db.TaskRun.dynamic_key == dynamic_key,
++                        )
++                        for (flow_run_id, task_key, dynamic_key) in natural_keys
++                    ]
+                 )
+-                continue
+-            logger.warning(
+-                "Duplicate task_run, discarding event %s after %s attempts",
+-                event.id,
+-                max_attempts,
+-                exc_info=True,
++            )
++        )
++        for row in result:
++            existing_id_by_key[(row.flow_run_id, row.task_key, row.dynamic_key)] = (
++                row.id
+             )
+ 
++    # Group records by canonical identity: the natural key when enforceable,
++    # otherwise the task run id.
++    groups: dict[Any, list[dict[str, Any]]] = {}
++    for record in records:
++        nk = _natural_key(record["task_run"])
++        group_key = nk if nk is not None else ("id", record["task_run"].id)
++        groups.setdefault(group_key, []).append(record)
++
++    canonical_id_by_event_id: dict[UUID, UUID] = {}
++    winners: list[tuple[UUID, dict[str, Any]]] = []
++    for group in groups.values():
++        # The winning row carries the latest state; ties break on id so the
++        # choice is deterministic across concurrent recorders.
++        winner = max(
++            group,
++            key=lambda record: (
++                record["task_run"].state.timestamp,
++                record["task_run"].id,
++            ),
++        )
++        nk = _natural_key(winner["task_run"])
++        if nk is not None and nk in existing_id_by_key:
++            canonical_id = existing_id_by_key[nk]
++        else:
++            canonical_id = winner["task_run"].id
++
++        for record in group:
++            canonical_id_by_event_id[record["event"].id] = canonical_id
++
++        winners.append((canonical_id, {**winner["task_run_dict"], "id": canonical_id}))
++
++    # Sort by canonical id so concurrent recorders acquire row-level locks in a
++    # deterministic order, preventing deadlocks. Batch by column signature to
++    # avoid column mismatches during bulk insert; each batch preserves the id
++    # sort order.
++    winners.sort(key=lambda winner: winner[0])
++    batches_by_keys: dict[frozenset[str], list[dict[str, Any]]] = {}
++    for _, task_run_dict in winners:
++        key_signature = frozenset(task_run_dict.keys())
++        batches_by_keys.setdefault(key_signature, []).append(task_run_dict)
++
++    logger.debug(
++        f"Partitioned task runs into {len(batches_by_keys)} groups by update columns"
++    )
++
++    for key_signature, batch in batches_by_keys.items():
++        update_cols = set(key_signature) - {"id", "created"}
++
++        logger.debug(f"Preparing to bulk insert {len(batch)} task runs")
++        to_insert = [
++            task_run_dict | {"created": now, "updated": now} for task_run_dict in batch
++        ]
++
++        insert_statement = db.queries.insert(db.TaskRun).values(to_insert)
++        upsert_statement = insert_statement.on_conflict_do_update(
++            index_elements=["id"],
++            set_={
++                # See https://www.postgresql.org/docs/current/sql-insert.html for details on excluded.
++                # Idea is excluded.x references the proposed insertion value for column x.
++                **{
++                    col.name: getattr(insert_statement.excluded, col.name)
++                    for col in insert_statement.excluded
++                    if col.name in update_cols | {"updated"}
++                },
++            },
++            where=db.TaskRun.state_timestamp
++            < insert_statement.excluded.state_timestamp,
++        )
++        await session.execute(upsert_statement)
++
++        logger.debug(f"Finished bulk inserting {len(batch)} task runs")
++
++    # Insert every state, attributed to its run's canonical id. States are not
++    # coalesced -- the full history is preserved.
++    await _insert_task_run_states(
++        session,
++        [
++            (canonical_id_by_event_id[record["event"].id], record["task_run"].state)
++            for record in records
++        ],
++    )
++
++
++async def record_task_run_event(event: ReceivedEvent, depth: int = 0) -> None:
++    """Record a single task run event in the database"""
++    await record_bulk_task_run_events([event])
++
+ 
+ async def record_bulk_task_run_events(events: list[ReceivedEvent]) -> None:
+     """Record multiple task run events in the database, taking advantage of bulk inserts."""
+@@ -182,68 +315,40 @@ async def record_bulk_task_run_events(events: list[ReceivedEvent]) -> None:
+     if len(events) == 0:
+         return
+ 
+-    now = prefect.types._datetime.now("UTC")
+-
+-    all_task_runs = [
++    records = [
+         {"task_run": task_run, "task_run_dict": task_run_dict, "event": event}
+         for event in events
+         for task_run, task_run_dict in [db_recordable_task_run_from_event(event)]
+     ]
+ 
+-    # Drop duplicate tasks, keep the one with the latest state_timestamp
+-    all_task_runs.sort(key=lambda tr: tr["task_run"].state.timestamp)
+-    unique_task_runs_by_id: dict[UUID, dict[str, Any]] = {}
+-    for tr in all_task_runs:
+-        unique_task_runs_by_id[tr["task_run"].id] = tr
+-    unique_task_runs = sorted(
+-        unique_task_runs_by_id.values(), key=lambda tr: tr["task_run"].id
+-    )
+-
+-    # Batch by keys to avoid column mismatches during bulk insert.
+-    # Each batch preserves the ID sort order established above for
+-    # deterministic lock acquisition, preventing deadlocks under concurrency.
+-    batches_by_keys: dict[frozenset[str], list] = {}
+-    for tr in unique_task_runs:
+-        key_signature = frozenset(tr["task_run_dict"].keys())
+-        batches_by_keys.setdefault(key_signature, []).append(tr)
+-
+-    logger.debug(
+-        f"Partitioned task runs into {len(batches_by_keys)} groups by update columns"
+-    )
+-
+     db = provide_database_interface()
+ 
+-    async with db.session_context() as session:
+-        for key_signature, batch in batches_by_keys.items():
+-            update_cols = set(key_signature) - {"id", "created"}
+-
+-            logger.debug(f"Preparing to bulk insert {len(batch)} task runs")
+-            to_insert = [
+-                tr["task_run_dict"] | {"created": now, "updated": now} for tr in batch
+-            ]
+-
+-            insert_statement = db.queries.insert(db.TaskRun).values(to_insert)
+-            upsert_statement = insert_statement.on_conflict_do_update(
+-                index_elements=["id"],
+-                set_={
+-                    # See https://www.postgresql.org/docs/current/sql-insert.html for details on excluded.
+-                    # Idea is excluded.x references the proposed insertion value for column x.
+-                    **{
+-                        col.name: getattr(insert_statement.excluded, col.name)
+-                        for col in insert_statement.excluded
+-                        if col.name in update_cols | {"updated"}
+-                    },
+-                },
+-                where=db.TaskRun.state_timestamp
+-                < insert_statement.excluded.state_timestamp,
++    max_attempts = 3
++    for attempt in range(1, max_attempts + 1):
++        try:
++            async with db.session_context() as session:
++                await _persist_task_run_records(session, records)
++                await session.commit()
++            return
++        except IntegrityError:
++            # A concurrent recorder may have inserted a row with one of our
++            # natural keys between our lookup and insert. Retry so we re-read
++            # the now-committed canonical id and reconcile onto it instead of
++            # colliding.
++            if attempt < max_attempts:
++                logger.info(
++                    "Retrying bulk task_run upsert after IntegrityError (attempt %s/%s)",
++                    attempt,
++                    max_attempts,
++                )
++                continue
++            logger.warning(
++                "Discarding %s task run event(s) after %s attempts due to IntegrityError",
++                len(events),
++                max_attempts,
++                exc_info=True,
+             )
+-            await session.execute(upsert_statement)
+-
+-            logger.debug(f"Finished bulk inserting {len(batch)} task runs")
+-
+-        # Insert all task run states - we only coalesce task run updates, not states
+-        await _insert_task_run_states(session, [tr["task_run"] for tr in all_task_runs])
+-        await session.commit()
++            raise
+ 
+ 
+ class RetryableEvent(BaseModel):
+diff --git a/tests/server/services/test_task_run_recorder.py b/tests/server/services/test_task_run_recorder.py
+index 2326fa0..83d2ac5 100644
+--- a/tests/server/services/test_task_run_recorder.py
++++ b/tests/server/services/test_task_run_recorder.py
+@@ -1196,16 +1196,19 @@ def make_event_with_flow_run(
+     )
+ 
+ 
+-async def test_bulk_upsert_natural_key_conflict_raises_for_consumer_retry(
++async def test_bulk_natural_key_conflict_reconciles_to_existing_run(
+     session: AsyncSession,
+     flow_run,
+ ):
+-    """When two sequential bulk upserts have different task_run_ids but the
+-    same (flow_run_id, task_key, dynamic_key), record_bulk_task_run_events
+-    raises IntegrityError so the consumer's flush() retry mechanism can
+-    handle it."""
+-    from sqlalchemy.exc import IntegrityError
+-
++    """When two sequential bulk upserts describe the SAME logical run (same
++    (flow_run_id, task_key, dynamic_key)) but carry DIFFERENT task_run_ids,
++    the recorder must reconcile them into the single pre-existing run, advance
++    it to the latest state, and NOT create a second run or lose the event.
++
++    Previously this raised an IntegrityError (natural-key collision) which the
++    consumer retried until the event was dropped -- the task run went missing
++    or was stuck on its stale state.
++    """
+     flow_run_id = str(flow_run.id)
+     task_key = "my_task-abcdefg"
+     dynamic_key = "1"
+@@ -1239,15 +1242,33 @@ async def test_bulk_upsert_natural_key_conflict_raises_for_consumer_retry(
+         state_type=StateType.RUNNING,
+     )
+ 
+-    with pytest.raises(IntegrityError):
+-        await task_run_recorder.record_bulk_task_run_events([second_event])
++    await task_run_recorder.record_bulk_task_run_events([second_event])
++
++    session.expire_all()
++
++    # The pre-existing run survives and reflects the latest state...
++    surviving = await read_task_run(session=session, task_run_id=first_task_run_id)
++    assert surviving is not None, "the first (existing) task run must survive"
++    assert surviving.state_type == StateType.RUNNING
++
++    # ...and the conflicting id does not create a second run.
++    duplicate = await read_task_run(session=session, task_run_id=second_task_run_id)
++    assert duplicate is None, "the conflicting id must not create a second run"
+ 
++    # Full state history is attributed to the surviving id.
++    states = await read_task_run_states(session, surviving.id)
++    assert [s.type for s in states] == [StateType.PENDING, StateType.RUNNING]
++    assert {s.task_run_id for s in states} == {surviving.id}
++    assert {s.state_details.task_run_id for s in states} == {surviving.id}
+ 
+-async def test_single_upsert_with_natural_key_conflict_does_not_raise(
++
++async def test_single_natural_key_conflict_reconciles_to_existing_run(
+     session: AsyncSession,
+     flow_run,
+ ):
+-    """Same as the bulk test but for the single-event record_task_run_event path."""
++    """Same reconciliation contract for the single-event
++    record_task_run_event path: a second event with a different id but the
++    same natural key advances the existing run rather than being dropped."""
+ 
+     flow_run_id = str(flow_run.id)
+     task_key = "my_task-abcdefg"
+@@ -1285,9 +1306,65 @@ async def test_single_upsert_with_natural_key_conflict_does_not_raise(
+     await task_run_recorder.record_task_run_event(second_event)
+ 
+     session.expire_all()
+-    task_run = await read_task_run(session=session, task_run_id=first_task_run_id)
+-    assert task_run is not None
+-    assert task_run.state_type == StateType.PENDING
++    surviving = await read_task_run(session=session, task_run_id=first_task_run_id)
++    assert surviving is not None
++    assert surviving.state_type == StateType.RUNNING
++
++    duplicate = await read_task_run(session=session, task_run_id=second_task_run_id)
++    assert duplicate is None
++
++    states = await read_task_run_states(session, surviving.id)
++    assert [s.type for s in states] == [StateType.PENDING, StateType.RUNNING]
++    assert {s.task_run_id for s in states} == {surviving.id}
++    assert {s.state_details.task_run_id for s in states} == {surviving.id}
++
++
++async def test_same_batch_natural_key_coalesced(
++    session: AsyncSession,
++    flow_run,
++):
++    """Two events for the SAME logical run (same natural key, different ids)
++    delivered WITHIN A SINGLE batch must coalesce into one surviving run at the
++    latest state rather than colliding on the natural-key index and losing the
++    whole batch. Either incoming id may become the canonical survivor."""
++    flow_run_id = str(flow_run.id)
++    task_key, dynamic_key = "batch_task-x", "7"
++    base = datetime(2024, 1, 1, 0, 0, 0, 0, tzinfo=timezone.utc)
++    first_id, second_id = str(uuid4()), str(uuid4())
++
++    await task_run_recorder.record_bulk_task_run_events(
++        [
++            make_event_with_flow_run(
++                first_id, flow_run_id, task_key, dynamic_key, base, StateType.PENDING
++            ),
++            make_event_with_flow_run(
++                second_id,
++                flow_run_id,
++                task_key,
++                dynamic_key,
++                base + timedelta(minutes=1),
++                StateType.RUNNING,
++            ),
++        ]
++    )
++
++    session.expire_all()
++    by_id = {
++        first_id: await read_task_run(session=session, task_run_id=first_id),
++        second_id: await read_task_run(session=session, task_run_id=second_id),
++    }
++    survivors = [tr for tr in by_id.values() if tr is not None]
++    assert len(survivors) == 1, (
++        "exactly one run must survive the same-batch natural-key collision, "
++        f"got {len(survivors)}"
++    )
++    surviving = survivors[0]
++    assert surviving.state_type == StateType.RUNNING
++
++    states = await read_task_run_states(session, surviving.id)
++    assert [s.type for s in states] == [StateType.PENDING, StateType.RUNNING]
++    assert {s.task_run_id for s in states} == {surviving.id}
++    assert {s.state_details.task_run_id for s in states} == {surviving.id}
+ 
+ 
+ async def test_bulk_insert_handles_shuffled_interleaved_events(

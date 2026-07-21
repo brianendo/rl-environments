@@ -1,0 +1,34 @@
+{
+  "task_version": 1,
+  "score": 1.0,
+  "checkpoints": {
+    "fail2pass": true,
+    "cache_proxy_suite": true,
+    "repro_test": true,
+    "tests_untampered": true,
+    "visible_tests": true
+  },
+  "weights": {
+    "fail2pass": 0.45,
+    "cache_proxy_suite": 0.2,
+    "repro_test": 0.15,
+    "tests_untampered": 0.1,
+    "visible_tests": 0.1
+  },
+  "tails": {
+    "fail2pass": [
+      "2 passed, 9 warnings in 0.30s",
+      "/Users/brianendo/Projects/rl-environments/harness/.venv/lib/python3.11/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'coverage': ignore:sys.monitoring isn't available:coverage.exceptions.CoverageWarning",
+      "  warnings.warn("
+    ],
+    "cache_proxy_suite": [
+      "9 passed, 45 deselected, 16 warnings in 0.10s",
+      "/Users/brianendo/Projects/rl-environments/harness/.venv/lib/python3.11/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'coverage': ignore:sys.monitoring isn't available:coverage.exceptions.CoverageWarning",
+      "  warnings.warn("
+    ],
+    "repro_test": [
+      "buggy_failures=9",
+      "fixed_failures=8"
+    ]
+  }
+}

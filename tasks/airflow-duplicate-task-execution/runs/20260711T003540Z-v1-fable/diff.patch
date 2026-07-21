@@ -1,0 +1,392 @@
+diff --git a/airflow-core/src/airflow/executors/base_executor.py b/airflow-core/src/airflow/executors/base_executor.py
+index 36d8c86..71d43a7 100644
+--- a/airflow-core/src/airflow/executors/base_executor.py
++++ b/airflow-core/src/airflow/executors/base_executor.py
+@@ -24,7 +24,7 @@ from collections import defaultdict, deque
+ from collections.abc import Sequence
+ from dataclasses import dataclass, field
+ from functools import cached_property
+-from typing import TYPE_CHECKING, Any, cast
++from typing import TYPE_CHECKING, Any, ClassVar, cast
+ 
+ import pendulum
+ 
+@@ -173,6 +173,11 @@ class BaseExecutor(LoggingMixin):
+     is_local: bool = False
+     is_production: bool = True
+ 
++    # When True, the scheduler pre-assigns external_executor_id (a UUID) at queuing time,
++    # committed atomically with the QUEUED state. The executor can then use this ID to
++    # correlate the task with its external representation (e.g. Celery task_id).
++    pre_assigns_external_executor_id: ClassVar[bool] = False
++
+     serve_logs: bool = False
+ 
+     job_id: None | int | str = None
+diff --git a/airflow-core/src/airflow/executors/workloads/task.py b/airflow-core/src/airflow/executors/workloads/task.py
+index 3a95aab..ac97cbd 100644
+--- a/airflow-core/src/airflow/executors/workloads/task.py
++++ b/airflow-core/src/airflow/executors/workloads/task.py
+@@ -49,6 +49,11 @@ class TaskInstanceDTO(BaseModel):
+     priority_weight: int
+     executor_config: dict | None = Field(default=None, exclude=True)
+ 
++    # Pre-assigned by the scheduler at queuing time (also stored on the TI row as
++    # external_executor_id) so executors can derive a deterministic external ID
++    # (e.g. the Celery task_id). Excluded from serialization — workers never need it.
++    external_executor_id: str | None = Field(default=None, exclude=True)
++
+     parent_context_carrier: dict | None = None
+     context_carrier: dict | None = None
+ 
+diff --git a/airflow-core/src/airflow/jobs/scheduler_job_runner.py b/airflow-core/src/airflow/jobs/scheduler_job_runner.py
+index e9db762..634f9d0 100644
+--- a/airflow-core/src/airflow/jobs/scheduler_job_runner.py
++++ b/airflow-core/src/airflow/jobs/scheduler_job_runner.py
+@@ -33,7 +33,22 @@ from functools import lru_cache, partial
+ from itertools import groupby
+ from typing import TYPE_CHECKING, Any, cast
+ 
+-from sqlalchemy import CTE, and_, delete, exists, func, inspect, or_, select, text, tuple_, update
++from sqlalchemy import (
++    CTE,
++    Text,
++    and_,
++    case,
++    cast as sql_cast,
++    delete,
++    exists,
++    func,
++    inspect,
++    or_,
++    select,
++    text,
++    tuple_,
++    update,
++)
+ from sqlalchemy.exc import DBAPIError, OperationalError
+ from sqlalchemy.orm import joinedload, lazyload, load_only, make_transient, selectinload
+ from sqlalchemy.sql import expression
+@@ -98,6 +113,7 @@ from airflow.utils.sqlalchemy import (
+     get_dialect_name,
+     is_lock_not_available_error,
+     prohibit_commit,
++    random_db_uuid,
+     with_row_locks,
+ )
+ from airflow.utils.state import CallbackState, DagRunState, State, TaskInstanceState
+@@ -909,19 +925,68 @@ class SchedulerJobRunner(BaseJobRunner, LoggingMixin):
+             filter_for_tis = TI.filter_for_tis(executable_tis)
+             if filter_for_tis is None:
+                 return []
+-            session.execute(
++
++            queued_values: dict[str, Any] = {
++                # TODO[ha]: should we use func.now()? How does that work with DB timezone
++                # on mysql when it's not UTC?
++                "state": TaskInstanceState.QUEUED,
++                "queued_dttm": timezone.utcnow(),
++                "queued_by_job_id": self.job.id,
++            }
++
++            # Pre-assign external_executor_id atomically with the QUEUED state so it
++            # survives a scheduler crash. Only done when an executor opts in via
++            # pre_assigns_external_executor_id (e.g. CeleryExecutor uses it as the
++            # Celery task_id passed to apply_async). In mixed-executor deployments,
++            # a CASE expression limits the UUID to TIs targeting an opt-in executor.
++            pre_assign_executors = {e for e in self.executors if e.pre_assigns_external_executor_id}
++            if pre_assign_executors == set(self.executors):
++                # All executors opt in — unconditional UUID for every TI.
++                queued_values["external_executor_id"] = random_db_uuid()
++            elif pre_assign_executors:
++                # Mixed — only TIs routed to an opt-in executor get a UUID.
++                opt_in_names: set[str] = set()
++                default_opts_in = self.executor in pre_assign_executors
++                for exc in pre_assign_executors:
++                    if exc.name:
++                        if exc.name.alias:
++                            opt_in_names.add(exc.name.alias)
++                        opt_in_names.add(exc.name.module_path)
++                whens = []
++                if opt_in_names:
++                    whens.append((TI.executor.in_(opt_in_names), sql_cast(random_db_uuid(), Text)))
++                if default_opts_in:
++                    whens.append((TI.executor.is_(None), sql_cast(random_db_uuid(), Text)))
++                if whens:
++                    queued_values["external_executor_id"] = case(*whens, else_=TI.external_executor_id)
++
++            queued_update = (
+                 update(TI)
+                 .where(filter_for_tis)
+-                .values(
+-                    # TODO[ha]: should we use func.now()? How does that work with DB timezone
+-                    # on mysql when it's not UTC?
+-                    state=TaskInstanceState.QUEUED,
+-                    queued_dttm=timezone.utcnow(),
+-                    queued_by_job_id=self.job.id,
+-                )
++                .values(**queued_values)
+                 .execution_options(synchronize_session=False)
+             )
+ 
++            if pre_assign_executors:
++                # Read the DB-generated UUIDs back onto the in-memory objects so the
++                # workload DTO carries them through to send_workload_to_executor (the
++                # objects are about to be detached by make_transient). Use RETURNING
++                # where supported (PostgreSQL); fall back to a SELECT for MySQL and
++                # SQLite (RETURNING requires SQLite 3.35+ which isn't guaranteed).
++                if get_dialect_name(session) == "postgresql":
++                    result = session.execute(queued_update.returning(TI.id, TI.external_executor_id))
++                    id_map = {row[0]: row[1] for row in result}
++                else:
++                    session.execute(queued_update)
++                    id_rows = session.execute(
++                        select(TI.id, TI.external_executor_id).where(filter_for_tis)
++                    ).all()
++                    id_map = {row[0]: row[1] for row in id_rows}
++                for ti in executable_tis:
++                    ti.external_executor_id = id_map.get(ti.id)
++            else:
++                session.execute(queued_update)
++
+             for ti in executable_tis:
+                 ti.emit_state_change_metric(TaskInstanceState.QUEUED)
+ 
+diff --git a/airflow-core/src/airflow/utils/orm_event_handlers.py b/airflow-core/src/airflow/utils/orm_event_handlers.py
+index bbbd2a2..da42433 100644
+--- a/airflow-core/src/airflow/utils/orm_event_handlers.py
++++ b/airflow-core/src/airflow/utils/orm_event_handlers.py
+@@ -21,6 +21,7 @@ import logging
+ import os
+ import time
+ import traceback
++from uuid import uuid4
+ 
+ from sqlalchemy import event, exc
+ from sqlalchemy.orm import Mapper
+@@ -48,6 +49,7 @@ def setup_event_handlers(engine):
+             cursor.execute("PRAGMA foreign_keys=ON")
+             cursor.execute("PRAGMA journal_mode=WAL")
+             cursor.close()
++            dbapi_connection.create_function("uuid4", 0, lambda: str(uuid4()))
+ 
+     # this ensures coherence in mysql when storing datetimes (not required for postgres)
+     if engine.dialect.name == "mysql":
+diff --git a/airflow-core/src/airflow/utils/sqlalchemy.py b/airflow-core/src/airflow/utils/sqlalchemy.py
+index 266be08..a767c65 100644
+--- a/airflow-core/src/airflow/utils/sqlalchemy.py
++++ b/airflow-core/src/airflow/utils/sqlalchemy.py
+@@ -24,9 +24,11 @@ import logging
+ from collections.abc import Generator
+ from typing import TYPE_CHECKING
+ 
+-from sqlalchemy import TIMESTAMP, PickleType, event, nullsfirst
++from sqlalchemy import TIMESTAMP, PickleType, String, event, nullsfirst
+ from sqlalchemy.dialects import mysql
+ from sqlalchemy.dialects.postgresql import JSONB
++from sqlalchemy.ext.compiler import compiles
++from sqlalchemy.sql.functions import FunctionElement
+ from sqlalchemy.types import JSON, Text, TypeDecorator
+ 
+ from airflow._shared.timezones.timezone import make_naive, utc
+@@ -56,6 +58,33 @@ def get_dialect_name(session: Session) -> str | None:
+     return getattr(bind.dialect, "name", None)
+ 
+ 
++class random_db_uuid(FunctionElement):
++    """
++    Cross-dialect random UUID generation for use in SQL expressions.
++
++    Compiles to ``gen_random_uuid()`` on PostgreSQL, ``UUID()`` on MySQL,
++    and ``uuid4()`` on SQLite (registered via :func:`setup_event_handlers`).
++    """
++
++    type = String()
++    inherit_cache = True
++
++
++@compiles(random_db_uuid, "postgresql")
++def _random_db_uuid_pg(element, compiler, **kw):
++    return "gen_random_uuid()"
++
++
++@compiles(random_db_uuid, "mysql")
++def _random_db_uuid_mysql(element, compiler, **kw):
++    return "UUID()"
++
++
++@compiles(random_db_uuid, "sqlite")
++def _random_db_uuid_sqlite(element, compiler, **kw):
++    return "uuid4()"
++
++
+ class UtcDateTime(TypeDecorator):
+     """
+     Similar to :class:`~sqlalchemy.types.TIMESTAMP` with ``timezone=True`` option, with some differences.
+diff --git a/airflow-core/tests/unit/jobs/test_scheduler_job.py b/airflow-core/tests/unit/jobs/test_scheduler_job.py
+index 84694b4..95ba408 100644
+--- a/airflow-core/tests/unit/jobs/test_scheduler_job.py
++++ b/airflow-core/tests/unit/jobs/test_scheduler_job.py
+@@ -30,7 +30,7 @@ from pathlib import Path
+ from typing import TYPE_CHECKING
+ from unittest import mock
+ from unittest.mock import MagicMock, patch
+-from uuid import uuid4
++from uuid import UUID, uuid4
+ 
+ import pendulum
+ import psutil
+@@ -2421,6 +2421,58 @@ class TestSchedulerJob:
+         assert mock_queue_workload.called
+         session.rollback()
+ 
++    def test_executable_task_instances_to_queued_sets_external_executor_id(self, dag_maker, session):
++        """external_executor_id is written to the DB in the same UPDATE that sets state=QUEUED."""
++        dag_id = "SchedulerJobTest.test_executable_sets_external_executor_id"
++        session = settings.Session()
++        with dag_maker(dag_id=dag_id, start_date=DEFAULT_DATE, session=session):
++            EmptyOperator(task_id="a_task_pre_assign")
++            EmptyOperator(task_id="b_task_regular")
++
++        class PreAssigningExecutor(MockExecutor):
++            pre_assigns_external_executor_id = True
++            mock_module_path = "mock.pre_assigning.executor"
++            mock_alias = "pre_assigning_executor"
++
++        regular_exec = MockExecutor()
++        assert regular_exec.pre_assigns_external_executor_id is False, "Pre-condition"
++
++        pre_assigning_exec = PreAssigningExecutor()
++
++        self.job_runner = SchedulerJobRunner(job=Job(), executors=(regular_exec, pre_assigning_exec))
++
++        dr = dag_maker.create_dagrun()
++        ti_pre_assign = dr.get_task_instance("a_task_pre_assign", session=session)
++        ti_regular = dr.get_task_instance("b_task_regular", session=session)
++
++        ti_regular.state = State.SCHEDULED
++        ti_regular.executor = regular_exec.name.module_path
++        ti_pre_assign.state = State.SCHEDULED
++        ti_pre_assign.executor = pre_assigning_exec.name.module_path
++        session.flush()
++
++        returned_tis = self.job_runner._executable_task_instances_to_queued(max_tis=32, session=session)
++        returned_tis.sort(key=lambda ti: ti.task_id)
++
++        assert len(returned_tis) == 2
++
++        # In-memory object (post make_transient) should carry the UUID
++        assert returned_tis[0].id == ti_pre_assign.id
++        assert returned_tis[0].external_executor_id is not None
++        assert UUID(returned_tis[0].external_executor_id), "is valid uuid"
++
++        # DB row should also have it (the whole point — survives a crash)
++        db_value = session.scalar(
++            select(TaskInstance.external_executor_id).where(TaskInstance.id == ti_pre_assign.id)
++        )
++        assert db_value == returned_tis[0].external_executor_id
++
++        # In mixed-executor mode, only TIs routed to a pre-assigning executor get an external_executor_id.
++        assert returned_tis[1].id == ti_regular.id
++        assert returned_tis[1].external_executor_id is None
++
++        session.rollback()
++
+     @pytest.mark.parametrize("state", [State.FAILED, State.SUCCESS])
+     def test_enqueue_task_instances_sets_ti_state_to_None_if_dagrun_in_finish_state(self, state, dag_maker):
+         """This tests that task instances whose dagrun is in finished state are not queued"""
+diff --git a/providers/celery/src/airflow/providers/celery/executors/celery_executor.py b/providers/celery/src/airflow/providers/celery/executors/celery_executor.py
+index d30bca1..48cfb56 100644
+--- a/providers/celery/src/airflow/providers/celery/executors/celery_executor.py
++++ b/providers/celery/src/airflow/providers/celery/executors/celery_executor.py
+@@ -32,7 +32,7 @@ import time
+ from collections import Counter
+ from concurrent.futures import ProcessPoolExecutor
+ from multiprocessing import cpu_count
+-from typing import TYPE_CHECKING, Any, TypeAlias, cast
++from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, cast
+ 
+ from celery import states as celery_states
+ from deprecated import deprecated
+@@ -109,6 +109,11 @@ class CeleryExecutor(BaseExecutor):
+     supports_callbacks: bool = True
+     sentry_integration: str = "sentry_sdk.integrations.celery.CeleryIntegration"
+ 
++    # The scheduler pre-assigns external_executor_id (committed to the DB together with the
++    # QUEUED state) and this executor uses it as the Celery task_id in apply_async(), so a
++    # running task can always be re-associated (adopted) after a scheduler crash.
++    pre_assigns_external_executor_id: ClassVar[bool] = True
++
+     # TODO: Remove this flag once providers depend on Airflow 3.2.
+     supports_sentry: bool = True
+     supports_multi_team: bool = True
+@@ -312,21 +317,22 @@ class CeleryExecutor(BaseExecutor):
+         pass
+ 
+     def try_adopt_task_instances(self, tis: Sequence[TaskInstance]) -> Sequence[TaskInstance]:
+-        # See which of the TIs are still alive (or have finished even!)
+-        #
+-        # Since Celery doesn't store "SENT" state for queued commands (if we create an AsyncResult with a made
+-        # up id it just returns PENDING state for it), we have to store Celery's task_id against the TI row to
+-        # look at in future.
++        # The scheduler pre-assigns external_executor_id at queuing time (committed to DB
++        # atomically with the QUEUED state), and the same ID is used as the Celery task_id
++        # in apply_async(). This means external_executor_id is always set for tasks queued
++        # by current code, and always matches the Celery task.
+         #
+-        # This process is not perfect -- we could have sent the task to celery, and crashed before we were
+-        # able to record the AsyncResult.task_id in the TaskInstance table, in which case we won't adopt the
+-        # task (it'll either run and update the TI state, or the scheduler will clear and re-queue it. Either
+-        # way it won't get executed more than once)
++        # A narrow window remains: the scheduler could die after committing the QUEUED
++        # state (with the pre-assigned ID) but before executor.heartbeat() calls
++        # apply_async(). In that case the ID is in the DB but the Celery task was never
++        # submitted. AsyncResult returns PENDING and the task is adopted and monitored
++        # until task_queued_timeout fires. This is an acceptable trade-off: the window is
++        # small (within a single scheduler loop iteration) and the task is eventually
++        # recovered, whereas the pre-fix behaviour caused duplicate execution.
+         #
+-        # (If we swapped it around, and generated a task_id for Celery, stored that in TI and enqueued that
+-        # there is also still a race condition where we could generate and store the task_id, but die before
+-        # we managed to enqueue the command. Since neither way is perfect we always have to deal with this
+-        # process not being perfect.)
++        # Tasks with external_executor_id=None were queued by older scheduler code.
++        # We cannot adopt these — there is no Celery task_id to look up — so they go to
++        # not_adopted_tis and get reset by the caller.
+         from celery.result import AsyncResult
+ 
+         celery_tasks = {}
+diff --git a/providers/celery/src/airflow/providers/celery/executors/celery_executor_utils.py b/providers/celery/src/airflow/providers/celery/executors/celery_executor_utils.py
+index 5ff6286..f16b7c2 100644
+--- a/providers/celery/src/airflow/providers/celery/executors/celery_executor_utils.py
++++ b/providers/celery/src/airflow/providers/celery/executors/celery_executor_utils.py
+@@ -408,11 +408,20 @@ def send_workload_to_executor(
+     # Create the Celery app with the correct configuration.
+     celery_app = create_celery_app(_conf)
+ 
++    celery_task_id = None
+     if AIRFLOW_V_3_0_PLUS:
+         # Get the task from the app.
+         celery_task = celery_app.tasks["execute_workload"]
+         if TYPE_CHECKING:
+             assert isinstance(args, workloads.BaseWorkload)
++        # Extract the pre-assigned Celery task ID before serializing the workload.
++        # This ID was committed to the DB at queuing time (as external_executor_id) and is
++        # excluded from model_dump_json(), so workers never see it. Passing it to apply_async()
++        # makes the Celery task ID deterministic from DB state, closing the race window where a
++        # scheduler crash between apply_async() and event processing left external_executor_id
++        # unset and the task unadoptable.
++        if executor_id := getattr(getattr(args, "ti", None), "external_executor_id", None):
++            celery_task_id = executor_id
+         args = (args.model_dump_json(),)
+     else:
+         # Get the task from the app.
+@@ -430,7 +439,7 @@ def send_workload_to_executor(
+ 
+     try:
+         with timeout(seconds=OPERATION_TIMEOUT):
+-            result = celery_task.apply_async(args=args, queue=queue)
++            result = celery_task.apply_async(args=args, queue=queue, task_id=celery_task_id)
+     except (Exception, AirflowTaskTimeout) as e:
+         exception_traceback = f"Celery Task ID: {key}\n{traceback.format_exc()}"
+         result = ExceptionWithTraceback(e, exception_traceback)

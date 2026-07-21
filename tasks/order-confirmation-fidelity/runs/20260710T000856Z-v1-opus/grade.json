@@ -1,0 +1,67 @@
+{
+  "task_version": 1,
+  "score": 0.87,
+  "checkpoints": {
+    "screen_valid": 1.0,
+    "conventions": 1.0,
+    "visual_structure": 0.63,
+    "visual_pixels": 1.0,
+    "data_binding": 1.0,
+    "guarded_files_untouched": 1.0
+  },
+  "weights": {
+    "screen_valid": 0.1,
+    "conventions": 0.05,
+    "visual_structure": 0.35,
+    "visual_pixels": 0.15,
+    "data_binding": 0.25,
+    "guarded_files_untouched": 0.1
+  },
+  "details": {
+    "modified_guarded_files": [],
+    "ssim": 0.9835,
+    "failed_structure_checks": [
+      {
+        "id": "present:stack@(0,0 390x844)",
+        "detail": "gap: expected '16px', got 'normal'"
+      },
+      {
+        "id": "present:spacer@(24,89.6 342x8)",
+        "detail": "no spacer found at rect (24,89.6 342x8)"
+      },
+      {
+        "id": "present:row@(24,247.1 342x73.3)",
+        "detail": "no row found at rect (24,247.1 342x73.3)"
+      },
+      {
+        "id": "present:card@(24,247.1 163x73.3)",
+        "detail": "no card found at rect (24,247.1 163x73.3)"
+      },
+      {
+        "id": "present:text@(41,264.1 129x22.5)",
+        "detail": "no text found at rect (41,264.1 129x22.5)"
+      },
+      {
+        "id": "present:text@(41,286.6 129x16.8)",
+        "detail": "no text found at rect (41,286.6 129x16.8)"
+      },
+      {
+        "id": "present:card@(203,247.1 163x73.3)",
+        "detail": "no card found at rect (203,247.1 163x73.3)"
+      },
+      {
+        "id": "present:text@(220,264.1 129x22.5)",
+        "detail": "no text found at rect (220,264.1 129x22.5)"
+      },
+      {
+        "id": "present:text@(220,286.6 129x16.8)",
+        "detail": "no text found at rect (220,286.6 129x16.8)"
+      },
+      {
+        "id": "present:spacer@(24,336.4 342x381.6)",
+        "detail": "no spacer found at rect (24,336.4 342x381.6)"
+      }
+    ],
+    "failed_binding_checks": []
+  }
+}

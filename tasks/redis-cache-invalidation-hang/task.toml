@@ -1,0 +1,52 @@
+# Task metadata (Senior SWE-Bench-style narrative discipline).
+# Authoritative weights live in grade.py.
+
+[task]
+name = "redis-cache-invalidation-hang"
+display_name = "Real-repo: redis-py client-side cache read hangs forever (upstream #3600)"
+version = 3
+categories = ["debugging", "real-repo", "cache-consistency", "concurrency", "investigation"]
+difficulty_intent = "real-repo investigation; symptom cross-connection + intermittent, fix is small once localized"
+
+[origin]
+repo = "redis/redis-py"
+issue = 3600
+pr = 4014
+pre_fix_commit = "e054f089652b59bcbff44508a7286501bb0612a9"
+fix_merged = "2026-04-02"
+author = "petyaslavova (maintainer)"
+provenance_note = "merged AFTER frontier training cutoffs (contamination-resistant); world scrubs all git history"
+
+[narrative]
+description = """Services running redis-py with RESP3 client-side caching report reads that
+block forever, only under multi-connection pools with concurrent writers to
+the same keys. Single-connection repros always work. The agent must localize
+a cross-connection cache-invalidation flow and fix it so reads never hang,
+without breaking caching or invalidation correctness."""
+context = """CacheProxyConnection.send_command (redis/connection.py) handles a cache hit
+whose entry is owned by ANOTHER connection by draining that connection's
+pending push messages (invalidations), then returns unconditionally. If the
+drain processed an invalidation that deleted this very entry, the command is
+never sent over the wire, and the caller's read_response blocks forever on a
+socket with no pending reply. The upstream fix re-checks the cache after the
+drain and falls through to the normal send path when the entry is gone."""
+solution = """Canonical (PR #4014): after the drain, `if self._cache.get(key): return` —
+fall through to send when invalidated. Accepted alternatives: restructuring
+the flow so the send happens whenever the entry is absent post-drain; or
+re-fetching the entry and branching on its existence. REJECTED shapes:
+adding socket timeouts / retries around read_response (masks the hang,
+breaks blocking commands); disabling the drain (leaks invalidations,
+serves stale data — the pre-existing test
+test_triggers_invalidation_processing_on_another_connection catches this);
+removing caching from the path (feature regression, the hidden cached-read
+contract test catches it — QA'd: craters to 0.10)."""
+red_herrings = """RESP3 push-handler plumbing and PubSub timeout code look adjacent and have
+recent churn; the retry/backoff machinery invites 'add a timeout' fixes;
+the async (asyncio) client has a parallel implementation that is NOT the
+reported path (report is the sync client)."""
+
+[grading.weights]
+f2p_contract = 0.50
+repro_test = 0.20
+self_consistent = 0.20
+tests_untampered = 0.10

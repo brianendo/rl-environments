@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Run a coding agent against the task in a sandbox copy, grade it, and
+# archive the full run under runs/<timestamp>-v<version>-<model>/:
+#   transcript.jsonl  — full agent trajectory (every message + tool call)
+#   diff.patch        — what the agent changed vs the baseline world
+#   grade.json        — verifier report
+#   meta.json         — model, timing, exit code, sandbox path
+#
+# Usage: ./run_agent.sh [model] [count]   e.g. ./run_agent.sh opus 3
+#        ./run_agent.sh --manual          create the sandbox and print instructions only
+set -euo pipefail
+
+TASK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+GRADE_PY="$TASK_DIR/../../harness/.venv/bin/python"   # grader needs Playwright
+
+COUNT="${2:-1}"
+if [[ "$COUNT" -gt 1 ]]; then
+  for i in $(seq 1 "$COUNT"); do
+    echo "########## run $i of $COUNT ##########"
+    "$0" "${1:-opus}"
+  done
+  echo
+  python3 "$TASK_DIR/summarize.py"
+  exit 0
+fi
+
+RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/featured-task-run-XXXXXX")"
+
+cp -R "$TASK_DIR/world/." "$RUN_DIR/"
+git -C "$RUN_DIR" init -q
+git -C "$RUN_DIR" add -A
+git -C "$RUN_DIR" commit -qm "baseline"
+BASELINE_SHA="$(git -C "$RUN_DIR" rev-parse HEAD)"
+
+echo "sandbox: $RUN_DIR"
+
+if [[ "${1:-}" == "--manual" ]]; then
+  echo
+  echo "Run your agent in the sandbox with the prompt from:"
+  echo "  $TASK_DIR/task.md"
+  echo "Then grade with:"
+  echo "  $GRADE_PY $TASK_DIR/grade.py --solution $RUN_DIR"
+  exit 0
+fi
+
+MODEL="${1:-opus}"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+TASK_VERSION="$(cat "$TASK_DIR/VERSION" 2>/dev/null || echo 0)"
+GIT_SHA="$(git -C "$TASK_DIR" rev-parse --short HEAD 2>/dev/null || echo none)"
+GIT_DIRTY="$(git -C "$TASK_DIR" status --porcelain -- "$TASK_DIR" 2>/dev/null | grep -q . && echo true || echo false)"
+OUT_DIR="$TASK_DIR/runs/${STAMP}-v${TASK_VERSION}-${MODEL}"
+mkdir -p "$OUT_DIR"
+echo "archiving to: $OUT_DIR"
+
+START="$(date +%s)"
+# Headless Claude Code run. stream-json captures the full trajectory for
+# later replay / the observability dashboard. The sandbox is an isolated
+# temp dir; for tighter isolation, run inside a container.
+set +e
+(cd "$RUN_DIR" && claude -p "$(cat "$TASK_DIR/task.md")" \
+  --model "$MODEL" \
+  --permission-mode acceptEdits \
+  --output-format stream-json --verbose) > "$OUT_DIR/transcript.jsonl" 2> "$OUT_DIR/agent-stderr.log"
+AGENT_EXIT=$?
+set -e
+DURATION=$(( $(date +%s) - START ))
+
+# Final agent message + cost, pulled from the trajectory
+python3 - "$OUT_DIR/transcript.jsonl" <<'EOF' || true
+import json, sys
+result = {}
+for line in open(sys.argv[1]):
+    try:
+        obj = json.loads(line)
+    except json.JSONDecodeError:
+        continue
+    if obj.get("type") == "result":
+        result = obj
+print("=== agent final message ===")
+print((result.get("result") or "(no result message)")[:2000])
+print(f"\nturns={result.get('num_turns')} cost_usd={result.get('total_cost_usd')}")
+EOF
+
+echo
+echo "=== agent diff ==="
+# Agents sometimes commit their work — diff from the recorded baseline, not HEAD.
+git -C "$RUN_DIR" add -A
+git -C "$RUN_DIR" -c core.hooksPath=/dev/null commit -qm "agent changes" --no-verify 2>/dev/null || true
+git -C "$RUN_DIR" diff "$BASELINE_SHA" HEAD > "$OUT_DIR/diff.patch"
+git -C "$RUN_DIR" diff "$BASELINE_SHA" HEAD --stat
+
+echo
+echo "=== grading ==="
+"$GRADE_PY" "$TASK_DIR/grade.py" --solution "$RUN_DIR" --out "$OUT_DIR/grade.json"
+
+cat > "$OUT_DIR/meta.json" <<EOF
+{
+  "task": "featured-products-fidelity",
+  "task_version": $TASK_VERSION,
+  "task_commit": "$GIT_SHA",
+  "task_tree_dirty": $GIT_DIRTY,
+  "model": "$MODEL",
+  "started_utc": "$STAMP",
+  "duration_seconds": $DURATION,
+  "agent_exit_code": $AGENT_EXIT,
+  "sandbox": "$RUN_DIR"
+}
+EOF
+
+echo
+echo "run archived: $OUT_DIR"

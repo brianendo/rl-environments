@@ -1,0 +1,18 @@
+{
+  "task_version": 1,
+  "screen_name": "featured_products",
+  "mock": "world/assets/featured_products_mock.png",
+  "params": {},
+  "grade_params": {},
+  "grade_data": "hidden/grade_data.json",
+  "weights": {
+    "screen_valid": 0.10,
+    "conventions": 0.05,
+    "visual_structure": 0.35,
+    "visual_pixels": 0.15,
+    "data_binding": 0.25,
+    "guarded_files_untouched": 0.10
+  },
+  "ssim_floor": 0.90,
+  "ssim_full": 0.98
+}

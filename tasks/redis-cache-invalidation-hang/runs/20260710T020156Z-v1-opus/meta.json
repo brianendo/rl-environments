@@ -1,0 +1,11 @@
+{
+  "task": "redis-cache-invalidation-hang",
+  "task_version": 1,
+  "task_commit": "b8349b5",
+  "task_tree_dirty": false,
+  "model": "opus",
+  "started_utc": "20260710T020156Z",
+  "duration_seconds": 1391,
+  "agent_exit_code": 0,
+  "sandbox": "/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T//rcih-task-run-hADF2c"
+}

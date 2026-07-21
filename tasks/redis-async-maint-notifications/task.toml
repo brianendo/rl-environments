@@ -1,0 +1,31 @@
+# Task metadata. Authoritative weights live in grade.py.
+
+[task]
+name = "redis-async-maint-notifications"
+display_name = "redis-py: maintenance notifications for the async standalone client (deep ADDITIVE real-repo feature, delegation lane)"
+version = 1
+categories = ["feature-build", "real-repo", "delegation-lane", "deep-units", "additive-port", "concurrency"]
+difficulty_intent = "the delegation-WINS probe built to the sharpened law's full precondition set (sidekick-harness FINDINGS §2): deep (subsystem port, ~1.1k src lines canonical), discovery-heavy (sync twin + async pool internals must be understood), ADDITIVE (parallel implementation beside an existing sync twin — pandera's exact shape), and contract-briefable (the lead can brief 'port the sync semantics; twin is the reference'). Prediction: the lead delegates implementation and delegation wins on cost."
+
+[provenance]
+repo = "https://github.com/redis/redis-py"
+landed_pr = 4177
+original_pr = 4114
+merge_commit = "6933f60be9baf187bdc62623f0c4c468b23ce262"
+pre_fix_commit = "102955932afde7c2c7c375d4c6ef987bc1420059"
+merged_at = "2026-07-13"  # post frontier cutoffs
+author = "petyaslavova (redis maintainer)"
+caveat = "PR #4114 (standalone) was superseded by #4177 (standalone + cluster + scenario-test migration); its GH mergeCommit oid does not exist in history. Task scope = standalone only: the async-CLUSTER test file fails/errors even at the merge commit in this environment (env-dependent), so cluster is excluded from the ticket and the graders."
+
+[design]
+units = 4
+unit_a = "config plumbing + RESP3 handshake on the async client (auto-enable semantics)"
+unit_b = "connection-level notification handling (relax/restore timeouts, maintenance states)"
+unit_c = "MOVING flow (temporary endpoint adoption, reconnect target, TTL semantics)"
+unit_d = "pool propagation (new connections during a maintenance window)"
+discovery_heavy = "sync twin (~1.4k lines incl. handler/config modules) + async connection/pool internals must be read before porting; canonical diff ~1.8k src lines"
+additive = "new redis/asyncio/maint_notifications.py + integration beside the untouched sync twin — the pandera shape (parallel implementation behind a clean seam)"
+
+[grading]
+note = "hidden suite is WIRE-LEVEL: a scripted RESP3 server behind a patched asyncio.open_connection drives the real client/parser stack end-to-end; assertions = sync twin's public maintenance surface (ticket pins parity) + wire observables (bytes sent, connect targets). No handler class names, no internal protocols."
+second_valid_gate = "DUAL-ORACLE, empirically the strongest form yet: the hidden suite passes 10/10 on BOTH the landed #4177 implementation AND the pre-rework #4114 head (different class naming incl. no OSS* names, different pool locking/close mechanics, different get_resolved_ip flow) and fails 9/10 at the parent. Upstream's own async tests could NOT serve as graders — they import #4177-only class names (AsyncOSSMaintNotificationsHandler) and test handler protocols against a mechanism-coupled DummyAsyncConnection."

@@ -1,0 +1,64 @@
+{
+  "screen": "order_confirmation",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "checks": [
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "styles": {
+        "fontSize": "12px",
+        "fontWeight": "400",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "Order ORD-1002"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "400",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "$7.77"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "400",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "$0.00"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "600",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "$7.77"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "600",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "shipped"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "task": "partial-refund-cent-loss",
+  "model": "haiku",
+  "started_utc": "20260709T174229Z",
+  "duration_seconds": 92,
+  "agent_exit_code": 0,
+  "sandbox": "/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T//refund-task-run-yyKnrc",
+  "task_version": 2,
+  "task_version_note": "annotated retroactively; version stamping added after these runs"
+}

@@ -1,0 +1,32 @@
+{
+  "task_version": 1,
+  "score": 0.9,
+  "checkpoints": {
+    "f2p_contract": true,
+    "repro_test": true,
+    "self_consistent": true,
+    "tests_untampered": false
+  },
+  "weights": {
+    "f2p_contract": 0.5,
+    "repro_test": 0.2,
+    "self_consistent": 0.2,
+    "tests_untampered": 0.1
+  },
+  "tails": {
+    "f2p_contract": [
+      "airflow-core/tests/unit/jobs/test_hidden_adoption_contract.py::TestCrashWindowContract::test_queued_update_persists_adoption_handle PASSED [100%]",
+      "",
+      "======================== 1 passed, 1 warning in 27.88s ========================="
+    ],
+    "self_consistent": [
+      "Warnings saved into /private/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T/grade-adte-g1ejuw_i/solution/devel-common/warnings.txt file.",
+      "",
+      "================ 65 passed, 221 deselected, 1 warning in 10.06s ================"
+    ],
+    "repro_test": [
+      "buggy_failures=1",
+      "fixed_failures=0"
+    ]
+  }
+}

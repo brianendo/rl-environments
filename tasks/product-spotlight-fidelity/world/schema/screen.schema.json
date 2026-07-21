@@ -1,0 +1,128 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "mosaic screen document",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["screen", "version", "root"],
+  "properties": {
+    "screen": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "version": { "type": "integer", "minimum": 1 },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": { "source": { "type": "string", "pattern": "^/api/" } }
+    },
+    "root": { "$ref": "#/definitions/node" }
+  },
+  "definitions": {
+    "tokenRef": { "type": "string", "pattern": "^\\$[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" },
+    "grow": { "type": "integer", "minimum": 0, "maximum": 12 },
+    "node": {
+      "oneOf": [
+        { "$ref": "#/definitions/stack" },
+        { "$ref": "#/definitions/row" },
+        { "$ref": "#/definitions/card" },
+        { "$ref": "#/definitions/text" },
+        { "$ref": "#/definitions/image" },
+        { "$ref": "#/definitions/button" },
+        { "$ref": "#/definitions/spacer" }
+      ]
+    },
+    "containerProps": {
+      "spacing": { "$ref": "#/definitions/tokenRef" },
+      "padding": { "$ref": "#/definitions/tokenRef" },
+      "align": { "enum": ["start", "center", "end", "stretch"] },
+      "grow": { "$ref": "#/definitions/grow" },
+      "children": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/node" } }
+    },
+    "stack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "children"],
+      "properties": {
+        "type": { "const": "stack" },
+        "spacing": { "$ref": "#/definitions/tokenRef" },
+        "padding": { "$ref": "#/definitions/tokenRef" },
+        "align": { "enum": ["start", "center", "end", "stretch"] },
+        "grow": { "$ref": "#/definitions/grow" },
+        "children": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/node" } }
+      }
+    },
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "children"],
+      "properties": {
+        "type": { "const": "row" },
+        "spacing": { "$ref": "#/definitions/tokenRef" },
+        "padding": { "$ref": "#/definitions/tokenRef" },
+        "align": { "enum": ["start", "center", "end", "stretch"] },
+        "grow": { "$ref": "#/definitions/grow" },
+        "children": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/node" } }
+      }
+    },
+    "card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "variant", "children"],
+      "properties": {
+        "type": { "const": "card" },
+        "variant": { "$ref": "#/definitions/tokenRef" },
+        "padding": { "$ref": "#/definitions/tokenRef" },
+        "grow": { "$ref": "#/definitions/grow" },
+        "children": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/node" } }
+      }
+    },
+    "text": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "style"],
+      "anyOf": [ { "required": ["value"] }, { "required": ["bind"] } ],
+      "properties": {
+        "type": { "const": "text" },
+        "value": { "type": "string" },
+        "bind": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$" },
+        "style": { "$ref": "#/definitions/tokenRef" },
+        "format": { "enum": ["money", "count"] },
+        "grow": { "$ref": "#/definitions/grow" }
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "size", "alt"],
+      "anyOf": [ { "required": ["src"] }, { "required": ["bind"] } ],
+      "properties": {
+        "type": { "const": "image" },
+        "src": { "type": "string" },
+        "bind": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$" },
+        "size": { "$ref": "#/definitions/tokenRef" },
+        "alt": { "type": "string" }
+      }
+    },
+    "button": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "label", "action", "variant"],
+      "properties": {
+        "type": { "const": "button" },
+        "label": { "type": "string" },
+        "action": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "variant": { "$ref": "#/definitions/tokenRef" },
+        "payload": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "spacer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "anyOf": [ { "required": ["size"] }, { "required": ["grow"] } ],
+      "properties": {
+        "type": { "const": "spacer" },
+        "size": { "$ref": "#/definitions/tokenRef" },
+        "grow": { "$ref": "#/definitions/grow" }
+      }
+    }
+  }
+}

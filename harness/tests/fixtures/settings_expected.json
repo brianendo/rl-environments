@@ -1,0 +1,20 @@
+{
+  "screen": "settings",
+  "viewport": {"width": 390, "height": 700},
+  "checks": [
+    {"path": "0", "type": "stack",
+     "styles": {"flexDirection": "column", "gap": 8, "padding": 24, "alignItems": "stretch"}},
+    {"path": "0.0", "type": "text",
+     "styles": {"fontSize": 24, "fontWeight": 700, "color": "#22221E"}},
+    {"path": "0.1", "type": "spacer", "rect": {"height": 16}},
+    {"path": "0.2", "type": "row", "styles": {"flexDirection": "row", "gap": 8, "alignItems": "center"}},
+    {"path": "0.2.1", "type": "button",
+     "styles": {"backgroundColor": "#FFFFFF", "color": "#22221E", "borderRadius": 8}},
+    {"path": "0.3.1", "type": "button",
+     "styles": {"backgroundColor": "#FFFFFF", "color": "#22221E", "borderRadius": 8}},
+    {"path": "0.4", "type": "text", "styles": {"fontSize": 12, "color": "#22221E"}},
+    {"kind": "gap", "a": "0.2", "b": "0.3", "axis": "y", "value": 8},
+    {"kind": "same", "paths": ["0.2", "0.3"], "prop": "width"},
+    {"kind": "same", "paths": ["0.2.1", "0.3.1"], "prop": "height"}
+  ]
+}

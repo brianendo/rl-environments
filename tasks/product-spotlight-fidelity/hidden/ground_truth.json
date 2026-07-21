@@ -1,0 +1,71 @@
+{
+  "screen": "product_spotlight",
+  "version": 1,
+  "data": { "source": "/api/products/{product_id}" },
+  "root": {
+    "type": "stack",
+    "padding": "$space.lg",
+    "spacing": "$space.md",
+    "align": "stretch",
+    "children": [
+      {
+        "type": "stack",
+        "align": "center",
+        "spacing": "$space.xs",
+        "children": [
+          { "type": "image", "bind": "product.image_url", "size": "$size.hero", "alt": "Product photo" },
+          { "type": "text", "bind": "product.name", "style": "$type.title" },
+          { "type": "text", "value": "Sold by {product.vendor}", "style": "$type.caption" }
+        ]
+      },
+      { "type": "spacer", "size": "$space.sm" },
+      {
+        "type": "card",
+        "variant": "$card.tinted",
+        "padding": "$space.md",
+        "children": [
+          {
+            "type": "stack",
+            "spacing": "$space.sm",
+            "align": "stretch",
+            "children": [
+              {
+                "type": "row",
+                "spacing": "$space.sm",
+                "children": [
+                  { "type": "text", "value": "Price", "style": "$type.body", "grow": 1 },
+                  { "type": "text", "bind": "product.price_cents", "style": "$type.body_strong", "format": "money" }
+                ]
+              },
+              {
+                "type": "row",
+                "spacing": "$space.sm",
+                "children": [
+                  { "type": "text", "value": "Ships in", "style": "$type.body", "grow": 1 },
+                  { "type": "text", "value": "2–4 days", "style": "$type.body_strong" }
+                ]
+              },
+              {
+                "type": "row",
+                "spacing": "$space.sm",
+                "children": [
+                  { "type": "text", "value": "Rating", "style": "$type.body", "grow": 1 },
+                  { "type": "text", "value": "4.8 / 5", "style": "$type.body_strong" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      { "type": "text", "bind": "product.description", "style": "$type.body" },
+      { "type": "spacer", "grow": 1 },
+      {
+        "type": "button",
+        "label": "Add to cart",
+        "action": "add_to_cart",
+        "variant": "$button.primary",
+        "payload": { "product_id": "{product.id}" }
+      }
+    ]
+  }
+}

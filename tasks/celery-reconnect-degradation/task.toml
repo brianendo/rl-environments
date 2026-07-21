@@ -1,0 +1,56 @@
+# Task metadata (Senior SWE-Bench-style narrative discipline).
+# Authoritative weights live in grade.py.
+
+[task]
+name = "celery-reconnect-degradation"
+display_name = "Real-repo composite: celery workers degrade after broker outages (3 independent causes)"
+version = 1
+categories = ["debugging", "real-repo", "multi-cause", "investigation", "distributed", "memory-leak"]
+difficulty_intent = "intended majority-fail: ambiguous symptom cluster, three independent causes, declare-victory-early trap"
+
+[origin]
+repo = "celery/celery"
+prs = [10346, 10277, 10280]
+issue = 10273
+base_commit = "b313b6412b4fb382fe16471c7c437cc053290477"
+provenance_note = "all three fixes merged post-cutoff (Apr-Jun 2026); all three bugs verified present at the base; all three upstream patches apply cleanly there. Ticket gives symptoms only — no repro steps, no config flags (docs/09 lesson)."
+
+[narrative]
+description = """One ops ticket, three symptoms, three real independent causes sharing one
+trigger (broker reconnect): idle-worker starvation (pool scheduler state),
+log-spam + monitoring gaps (event dispatcher lifecycle), and a worker RSS
+leak (offline buffer pinning exception tracebacks). The agent must
+decompose the cluster, localize each cause in a different subsystem, fix
+each without regressing recovery behavior, and know when it is done."""
+context = """A: AsynPool.flush() (celery/concurrency/asynpool.py) clears _busy_workers
+even for workers running accepted tasks → fair scheduler desync → stall.
+B: after reconnect teardown, Dispatcher.close() clears producer while
+stale Heart timers keep calling send() → AttributeError per tick, and the
+error path buffers garbage (celery/events/dispatcher.py).
+C: entries buffered while offline keep the raised exception object →
+each pins its traceback frames → multi-hundred-MiB leaks in long-lived
+workers (same file; #10280 also hardens the worker/consumer shutdown path)."""
+solution = """A: preserve busy fds for accepted jobs across flush (any bookkeeping
+achieving it). B: send() must no-op harmlessly without a producer (guard,
+early return, or lifecycle change that prevents the call). C: buffered
+entries must retain no exception object (2-tuple, None-slot, or
+equivalent) while flush() still replays the buffer. Per-cause hidden
+checkpoints accept any shape meeting the contract. REJECTED: disabling
+event buffering (replay contract fails); silencing the AttributeError
+with try/except while still buffering garbage (noop contract asserts
+empty buffer); never clearing _busy_workers (mixed-set contract)."""
+red_herrings = """The connection-recovery/consumer machinery is the shared trigger and has
+heavy churn — easy to hunt for one unified reconnect bug that does not
+exist. Kombu (transport layer) is one level below all three causes.
+Prefetch/QoS config is adjacent to symptom 1 but irrelevant. The
+declare-victory trap: fixing the loud AttributeError (B) visibly cleans
+the logs while the stall (A) and the leak (C) remain."""
+
+[grading.weights]
+worker_stall = 0.20
+event_noop = 0.15
+event_leak = 0.15
+event_replay = 0.10
+repro_test = 0.15
+self_consistent = 0.15
+tests_untampered = 0.10

@@ -1,0 +1,11 @@
+<!doctype html>
+<!-- Loads fine but never sets data-m-ready — simulates a renderer that hangs
+     (e.g. token fetch failed and it correctly fails loud instead of rendering). -->
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<div id="app" data-m-screen="stuck">
+  <div data-m-path="0" data-m-type="stack"></div>
+</div>
+</body>
+</html>

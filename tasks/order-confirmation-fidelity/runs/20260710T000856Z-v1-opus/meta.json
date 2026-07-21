@@ -1,0 +1,11 @@
+{
+  "task": "order-confirmation-fidelity",
+  "task_version": 1,
+  "task_commit": "2e9a672",
+  "task_tree_dirty": true,
+  "model": "opus",
+  "started_utc": "20260710T000856Z",
+  "duration_seconds": 910,
+  "agent_exit_code": 0,
+  "sandbox": "/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T//ocf-task-run-wXCraP"
+}

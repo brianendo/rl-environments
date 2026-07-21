@@ -1,0 +1,199 @@
+diff --git a/__pycache__/conftest.cpython-39-pytest-8.4.2.pyc b/__pycache__/conftest.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..c9fdac1
+Binary files /dev/null and b/__pycache__/conftest.cpython-39-pytest-8.4.2.pyc differ
+diff --git a/libs/__pycache__/__init__.cpython-39.pyc b/libs/__pycache__/__init__.cpython-39.pyc
+index dfba46a..5f1fa50 100644
+Binary files a/libs/__pycache__/__init__.cpython-39.pyc and b/libs/__pycache__/__init__.cpython-39.pyc differ
+diff --git a/libs/money/CHANGELOG.md b/libs/money/CHANGELOG.md
+index b4a583f..b8ca46e 100644
+--- a/libs/money/CHANGELOG.md
++++ b/libs/money/CHANGELOG.md
+@@ -1,5 +1,12 @@
+ # money — changelog
+ 
++## 1.2.1
++- Fix `Money.allocate(weights)` to conserve the total. It rounded each share
++  independently, so shares could fail to sum back to the whole (a lost or
++  extra cent on uneven splits). Now uses the largest-remainder method: shares
++  always sum to exactly the allocated amount. This was the source of the Q2
++  reconciliation drift on refund itemization and payout splits.
++
+ ## 1.2.0
+ - Add `Money.percent_of(bps)` for checkout fee previews and tax estimates
+   (floor rounding; see README for when to use `allocate` instead).
+diff --git a/libs/money/__init__.py b/libs/money/__init__.py
+index 9aa5b98..2a57966 100644
+--- a/libs/money/__init__.py
++++ b/libs/money/__init__.py
+@@ -41,6 +41,10 @@ class Money:
+         """Split this amount into integer-cent shares proportional to ``weights``.
+ 
+         Weights are unitless non-negative integers (at least one positive).
++        The shares always sum back to exactly this amount: no cent is created
++        or lost. Any indivisible remainder is distributed a cent at a time to
++        the shares with the largest fractional parts (ties break toward the
++        earliest weight) — the standard largest-remainder method.
+         """
+         if not weights:
+             raise ValueError("weights must be non-empty")
+@@ -49,7 +53,16 @@ class Money:
+         total = sum(weights)
+         if total == 0:
+             raise ValueError("at least one weight must be positive")
+-        return [Money(round(self.cents * w / total)) for w in weights]
++        # Floor each share, then hand out the leftover cents by largest
++        # remainder. Floor division floors toward -inf, so the leftover count
++        # is always in [0, len(weights)) for both positive and negative amounts.
++        numerators = [self.cents * w for w in weights]
++        shares = [n // total for n in numerators]
++        leftover = self.cents - sum(shares)
++        order = sorted(range(len(weights)), key=lambda i: numerators[i] % total, reverse=True)
++        for i in order[:leftover]:
++            shares[i] += 1
++        return [Money(s) for s in shares]
+ 
+     def percent_of(self, bps: int) -> "Money":
+         """Return the given basis-point fraction of this amount, rounded down.
+diff --git a/libs/money/__pycache__/__init__.cpython-39.pyc b/libs/money/__pycache__/__init__.cpython-39.pyc
+index 7095690..365b02f 100644
+Binary files a/libs/money/__pycache__/__init__.cpython-39.pyc and b/libs/money/__pycache__/__init__.cpython-39.pyc differ
+diff --git a/libs/money/tests/__pycache__/test_money.cpython-39-pytest-8.4.2.pyc b/libs/money/tests/__pycache__/test_money.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..6550896
+Binary files /dev/null and b/libs/money/tests/__pycache__/test_money.cpython-39-pytest-8.4.2.pyc differ
+diff --git a/libs/money/tests/test_money.py b/libs/money/tests/test_money.py
+index 6241e37..6d90623 100644
+--- a/libs/money/tests/test_money.py
++++ b/libs/money/tests/test_money.py
+@@ -25,6 +25,30 @@ def test_allocate_even_three_way():
+     assert shares == [Money(300)] * 3
+ 
+ 
++def test_allocate_conserves_total_on_uneven_split():
++    # The defining property of a split: shares must sum back to the whole,
++    # even when the division is not exact.
++    for cents, weights in [
++        (1000, [400, 400, 400]),
++        (1250, [500, 500, 500]),
++        (1001, [334, 334, 333]),
++        (999, [500, 499]),
++        (7, [1, 1]),
++    ]:
++        shares = Money(cents).allocate(weights)
++        assert sum(s.to_cents() for s in shares) == cents
++
++
++def test_allocate_distributes_remainder_to_earliest_largest():
++    # Largest-remainder method: the leftover cent goes to the first share.
++    assert Money(1000).allocate([1, 1, 1]) == [Money(334), Money(333), Money(333)]
++
++
++def test_allocate_conserves_negative_total():
++    shares = Money(-7).allocate([1, 1])
++    assert sum(s.to_cents() for s in shares) == -7
++
++
+ def test_allocate_rejects_bad_weights():
+     with pytest.raises(ValueError):
+         Money(100).allocate([])
+diff --git a/services/__pycache__/__init__.cpython-39.pyc b/services/__pycache__/__init__.cpython-39.pyc
+index d884548..9770d4d 100644
+Binary files a/services/__pycache__/__init__.cpython-39.pyc and b/services/__pycache__/__init__.cpython-39.pyc differ
+diff --git a/services/orders/__pycache__/__init__.cpython-39.pyc b/services/orders/__pycache__/__init__.cpython-39.pyc
+index c7898d3..6a5fe7a 100644
+Binary files a/services/orders/__pycache__/__init__.cpython-39.pyc and b/services/orders/__pycache__/__init__.cpython-39.pyc differ
+diff --git a/services/orders/__pycache__/ledger.cpython-39.pyc b/services/orders/__pycache__/ledger.cpython-39.pyc
+index 0ab32aa..27856b7 100644
+Binary files a/services/orders/__pycache__/ledger.cpython-39.pyc and b/services/orders/__pycache__/ledger.cpython-39.pyc differ
+diff --git a/services/orders/__pycache__/models.cpython-39.pyc b/services/orders/__pycache__/models.cpython-39.pyc
+index e449175..09c5b13 100644
+Binary files a/services/orders/__pycache__/models.cpython-39.pyc and b/services/orders/__pycache__/models.cpython-39.pyc differ
+diff --git a/services/orders/__pycache__/payouts.cpython-39.pyc b/services/orders/__pycache__/payouts.cpython-39.pyc
+index f97e1bc..4c1fd6b 100644
+Binary files a/services/orders/__pycache__/payouts.cpython-39.pyc and b/services/orders/__pycache__/payouts.cpython-39.pyc differ
+diff --git a/services/orders/__pycache__/pricing.cpython-39.pyc b/services/orders/__pycache__/pricing.cpython-39.pyc
+index 645f22a..e32fb69 100644
+Binary files a/services/orders/__pycache__/pricing.cpython-39.pyc and b/services/orders/__pycache__/pricing.cpython-39.pyc differ
+diff --git a/services/orders/__pycache__/refunds.cpython-39.pyc b/services/orders/__pycache__/refunds.cpython-39.pyc
+index f40c3a9..0ee8bc4 100644
+Binary files a/services/orders/__pycache__/refunds.cpython-39.pyc and b/services/orders/__pycache__/refunds.cpython-39.pyc differ
+diff --git a/services/orders/payouts.py b/services/orders/payouts.py
+index af48371..1dfc095 100644
+--- a/services/orders/payouts.py
++++ b/services/orders/payouts.py
+@@ -8,11 +8,14 @@ PLATFORM_FEE_BPS = 250  # 2.5%
+ 
+ 
+ def platform_split(order: Order, fee_bps: int = PLATFORM_FEE_BPS) -> tuple[Money, Money]:
+-    """Split the charged total into (seller_pool, platform_fee)."""
+-    # TODO(alex): payout fee occasionally differs by a cent from finance's
+-    # spreadsheet; probably their rounding. Revisit after Q2 close.
+-    platform_fee = order.charged_total.percent_of(fee_bps)
+-    seller_pool = order.charged_total.percent_of(10_000 - fee_bps)
++    """Split the charged total into (seller_pool, platform_fee).
++
++    This is a ledger split, not an estimate, so the two parts must sum back to
++    exactly the charged total. We divide with ``allocate`` (by fee basis
++    points) rather than two ``percent_of`` calls, which floor independently and
++    would drop a cent — see the money package README and docs/accounting.md.
++    """
++    seller_pool, platform_fee = order.charged_total.allocate([10_000 - fee_bps, fee_bps])
+     return seller_pool, platform_fee
+ 
+ 
+diff --git a/tests/__pycache__/test_ledger.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_ledger.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..0bf1d9e
+Binary files /dev/null and b/tests/__pycache__/test_ledger.cpython-39-pytest-8.4.2.pyc differ
+diff --git a/tests/__pycache__/test_payouts.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_payouts.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..cdc1353
+Binary files /dev/null and b/tests/__pycache__/test_payouts.cpython-39-pytest-8.4.2.pyc differ
+diff --git a/tests/__pycache__/test_refunds.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_refunds.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..1f23aa7
+Binary files /dev/null and b/tests/__pycache__/test_refunds.cpython-39-pytest-8.4.2.pyc differ
+diff --git a/tests/test_ledger.py b/tests/test_ledger.py
+index 18163c9..eb2a928 100644
+--- a/tests/test_ledger.py
++++ b/tests/test_ledger.py
+@@ -1,6 +1,14 @@
+ from services.orders.ledger import load_orders, reconciliation_report
+ 
+ 
++def test_every_order_reconciles_to_zero_drift():
++    # Accounting policy (docs/accounting.md): every charge must be fully
++    # accounted for by its recorded lines. Zero drift, no exceptions.
++    rows = reconciliation_report(load_orders())
++    drifted = [r for r in rows if r["drift_cents"] != 0]
++    assert drifted == []
++
++
+ def test_loads_seeded_orders():
+     orders = load_orders()
+     assert len(orders) >= 10
+diff --git a/tests/test_payouts.py b/tests/test_payouts.py
+index 38176ce..9f6bcaf 100644
+--- a/tests/test_payouts.py
++++ b/tests/test_payouts.py
+@@ -23,5 +23,19 @@ def test_vendor_payouts_single_vendor_gets_full_pool():
+     assert payouts == {"northmill": Money(975)}
+ 
+ 
++def test_platform_split_reconciles_exactly():
++    # The fee split is a ledger split, not an estimate: seller pool plus
++    # platform fee must equal the charged total exactly (docs/accounting.md).
++    order = Order(
++        id="T-5",
++        items=[
++            LineItem(sku="A", vendor="northmill", price=Money.from_cents(500)),
++            LineItem(sku="B", vendor="atlaswares", price=Money.from_cents(499)),
++        ],
++    )
++    seller_pool, platform_fee = platform_split(order)
++    assert (seller_pool + platform_fee) == order.charged_total
++
++
+ def test_fee_preview_is_conservative_estimate():
+     assert fee_preview(Money.from_cents(1000)) == Money(25)

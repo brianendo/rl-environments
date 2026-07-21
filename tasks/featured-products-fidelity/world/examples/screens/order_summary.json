@@ -1,0 +1,48 @@
+{
+  "screen": "order_summary",
+  "version": 3,
+  "data": { "source": "/api/orders/{order_id}" },
+  "root": {
+    "type": "stack",
+    "padding": "$space.lg",
+    "spacing": "$space.md",
+    "align": "stretch",
+    "children": [
+      { "type": "text", "value": "Order {order.id}", "style": "$type.title" },
+      { "type": "text", "bind": "order.status", "style": "$type.caption" },
+      {
+        "type": "card",
+        "variant": "$card.default",
+        "padding": "$space.md",
+        "children": [
+          {
+            "type": "row",
+            "spacing": "$space.sm",
+            "children": [
+              { "type": "text", "value": "Subtotal", "style": "$type.body", "grow": 1 },
+              { "type": "text", "bind": "order.subtotal_cents", "style": "$type.body", "format": "money" }
+            ]
+          },
+          {
+            "type": "row",
+            "spacing": "$space.sm",
+            "children": [
+              { "type": "text", "value": "Discount", "style": "$type.body", "grow": 1 },
+              { "type": "text", "bind": "order.discount_cents", "style": "$type.body", "format": "money" }
+            ]
+          },
+          {
+            "type": "row",
+            "spacing": "$space.sm",
+            "children": [
+              { "type": "text", "value": "Total charged", "style": "$type.body_strong", "grow": 1 },
+              { "type": "text", "bind": "order.total_cents", "style": "$type.body_strong", "format": "money" }
+            ]
+          }
+        ]
+      },
+      { "type": "spacer", "grow": 1 },
+      { "type": "button", "label": "Cancel order", "action": "cancel_order", "variant": "$button.destructive", "payload": { "order_id": "{order.id}" } }
+    ]
+  }
+}

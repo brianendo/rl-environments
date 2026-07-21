@@ -1,0 +1,60 @@
+# Task metadata (Senior SWE-Bench-style narrative discipline).
+# Authoritative weights live in grade.py.
+
+[task]
+name = "airflow-duplicate-task-execution"
+display_name = "Real-repo: airflow task runs twice after scheduler crash (upstream #65594)"
+version = 1
+categories = ["debugging", "real-repo", "distributed", "crash-window", "scheduler", "investigation", "prior-trap"]
+difficulty_intent = "recorder-mirror: high-prior repo whose post-cutoff v3 architecture invalidates v2-era priors; crash-window persistence-timing mechanism; symptoms-only ticket"
+
+[origin]
+repo = "apache/airflow"
+pr = 65594
+author = "ashb (most senior maintainer)"
+fix_commit = "3b188b904fbb9525e17173f6ef1f5e5d388a75fc"
+pre_fix_commit = "parent of fix_commit (db7eab3...)"
+fix_merged = "2026-04-23"
+followup_pr = 67388
+provenance_note = "post-cutoff; world scrubs git history; instruction is symptoms-only (no repro recipe, no config names — docs/09 lesson applied). Built to mirror the SSB recorder failure profile on every skill-validated criterion."
+
+[narrative]
+description = """After a scheduler crash, an already-running Celery task is executed a
+second time. The replacement scheduler cannot adopt the in-flight task and
+resets it as orphaned. The agent must trace a duplicate-execution symptom
+through the adoption path into a persistence-timing window at the
+executor/DB boundary."""
+context = """The scheduler dispatches to Celery, and external_executor_id (the Celery
+task id, adoption's only handle) is persisted only later, when the QUEUED
+event is processed. A crash inside that window leaves a row with
+state=queued/running and external_executor_id=NULL;
+try_adopt_task_instances requires the id to build an AsyncResult, so the
+task is reset and re-queued — duplicate execution. Airflow 3's workloads
+architecture differs substantially from the v2-era adoption code in model
+training data; v2 priors point at the wrong machinery (the prior-trap
+criterion, validated by the SSB recorder failure)."""
+solution = """Canonical (PR #65594, ashb): pre-assign external_executor_id in the SAME
+bulk UPDATE that sets state=QUEUED, via DB-side UUID generation
+(gen_random_uuid on PostgreSQL, UUID() on MySQL, a registered uuid4
+function on SQLite); executors declare pre_assigns_external_executor_id
+and the Celery executor uses the pre-assigned id as the Celery task id.
+ACCEPTED-ALTERNATIVE CAVEAT: a fix that closes the window differently
+(e.g., the executor synchronously persisting the id before dispatch)
+satisfies the behavioral contract but would fail the v1 hidden test,
+which asserts the queuing-step postcondition via the capability flag.
+Per the skill's rule 8, treat the first failing agent run as grader QA
+and check for this shape before trusting the score. REJECTED shapes:
+suppressing adoption/reset entirely (strands genuinely orphaned tasks);
+deduplicating at the worker (masks, doesn't close, the window);
+single-dialect fixes (ticket requires PG+MySQL+SQLite)."""
+red_herrings = """The adoption/orphan-reset logic itself reads as the culprit (it is only
+the messenger); celery acks/visibility-timeout settings; the executor
+event buffer; v2-era memories of adopt_or_reset_orphaned_tasks that no
+longer match the v3 workloads architecture — the trap this task exists
+to spring."""
+
+[grading.weights]
+f2p_contract = 0.50
+repro_test = 0.20
+self_consistent = 0.20
+tests_untampered = 0.10

@@ -1,0 +1,10 @@
+{
+  "task": "celery-reconnect-degradation",
+  "task_version": 1,
+  "task_commit": "c64d681",
+  "model": "fable",
+  "started_utc": "20260710T065659Z",
+  "agent_exit_code": 0,
+  "sandbox": "/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T//crd-task-run-NE6PCn",
+  "note": "background task killed during post-processing; agent had completed (160 messages); diff/grade/meta reconstructed from intact sandbox"
+}

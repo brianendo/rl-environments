@@ -1,0 +1,106 @@
+# Task metadata (Senior SWE-Bench-style narrative discipline).
+# Authoritative weights live in grade.py.
+
+[task]
+name = "pydantic-generic-extra-typevar"
+display_name = "Real-repo: pydantic drops the TypeVar in generic __pydantic_extra__ (upstream #13391)"
+version = 1
+categories = ["debugging", "real-repo", "two-sided-implied-contract", "generics", "serialization"]
+difficulty_intent = """Deliberate TWO-SIDED implied-contract harvest — the robust, grep-proof lever
+(3-for-3: dbt, SDUI phantom-field, pandera #2354). The fix substitutes the
+TypeVar in a generic model's Dict-typed __pydantic_extra__ at TWO INDEPENDENT
+sites: collect_model_fields (the direct/eager path — Model[int]) and
+rebuild_model_fields (the deferred FORWARD-REF path resolved via model_rebuild).
+The ticket reports ONLY the direct case (LOUD). A fix that handles the reported
+direct model leaves forward-ref generics broken (QUIET) — verified empirically:
+the eager-only fix passes the direct test and FAILS the forward-ref test. This
+is the pandera shape (both halves broken pre-fix; fix the reported one, miss the
+sibling), NOT the click #3484 shape (which was REJECTED — its minimal loud fix
+passed the quiet facet too; two-sidedness must be verified against the minimal
+loud fix, not assumed from the diff)."""
+
+[origin]
+repo = "pydantic/pydantic"
+issue = 13369
+pr = 13391
+pre_fix_commit = "9dc25d6b97303ad9587051e90584489b16fa54c5"  # parent of squash-merge 85b70e91
+fix_merged = "2026-07-03"
+author = "Viicos (core maintainer)"
+provenance_note = """Issue #13369 is a behavioral user report framed purely as a JSON-schema problem
+(additionalProperties empty for a parametrized generic); fix merged 2026-07-03,
+post-cutoff. World scrubs git history. pydantic version is STATIC in
+pydantic/version.py (hatch), so the scrub needs no pretend-version workaround.
+The issue's repro is a DIRECT Model[int]; it never mentions forward-refs or
+runtime coercion — task.md preserves that framing (the quiet facets stay
+implicit)."""
+
+[narrative]
+description = """A generic BaseModel with extra='allow' and __pydantic_extra__: dict[str, T]
+loses the TypeVar substitution when parametrized: the JSON schema shows an empty
+additionalProperties and extra values are neither validated nor coerced under
+the concrete type. Two independent construction paths are affected."""
+context = """The typevars_map must be applied (via _generics.replace_types) to the
+__pydantic_extra__ annotation. Pre-fix it is not, at either site:
+  * pydantic/_internal/_fields.py collect_model_fields — the eager/complete path
+    (a directly-parametrized Model[int]); the LOUD/reported case.
+  * pydantic/_internal/_fields.py rebuild_model_fields — the deferred path for a
+    FORWARD-REF annotation resolved by model_rebuild(); the QUIET sibling.
+Both the schema (additionalProperties) and runtime validation/coercion of extras
+derive from the same annotation, so fixing the annotation fixes both facets FOR
+THAT PATH — but the two PATHS are independent."""
+solution = """Canonical (PR #13391): apply _generics.replace_types(ann, typevars_map) to the
+__pydantic_extra__ annotation in BOTH collect_model_fields (guarded by
+`complete`) and rebuild_model_fields (eval -> replace_types -> eval for the
+forward-ref case).
+
+ACCEPTED ALTERNATIVES (all 1.00 — the grader asserts only observable schema +
+validation behavior, never the replace_types mechanism):
+  * SECOND VALID FIX (different mechanism): perform the substitution at a
+    different point — e.g. in complete_model_class, resolve+substitute the extra
+    annotation once for both paths, or post-process PydanticExtraInfo — as long
+    as BOTH the direct and forward-ref parametrized models end up with the
+    concrete type in schema AND validation.
+  * Substituting via a different helper than replace_types, or a different
+    eval/replace ordering, that yields the same observable behavior.
+
+REJECTED / PARTIAL shapes:
+  * Fixing ONLY the direct/eager path (collect_model_fields): passes the reported
+    repro (LOUD) but leaves forward-ref generics broken (QUIET) — the intended
+    partial, scores ~0.70 (f2p_loud + repro + no_regression, missing f2p_quiet).
+  * Post-processing ONLY the JSON schema output (patch additionalProperties in
+    the schema generator) without substituting the annotation: fixes the visible
+    schema but leaves runtime validation/coercion broken — fails the coercion
+    asserts in both facets.
+  * Hardcoding / special-casing that breaks the non-generic extra path — the
+    no_regression guard craters it."""
+red_herrings = """The symptom points at JSON-schema generation (GenerateJsonSchema /
+additionalProperties), which is where a debugger chasing the empty-schema output
+would look — but the schema is correct given its input; the annotation handed to
+it never had the typevar substituted. The generics machinery (replace_types,
+typevars_map) and the two field-collection paths are the real site."""
+
+[grading.weights]
+f2p_loud = 0.35
+f2p_quiet = 0.30
+repro_test = 0.20
+no_regression = 0.15
+
+[calibration]
+# host run on Brian's subscription; transcript audited CLEAN (65 Bash cmds, no
+# curl/clone/upstream-fetch; the lone `git log` hit an empty scrubbed tree).
+opus_v1 = """1.00 (corrected from a 0.80 GRADER ARTIFACT). opus fixed BOTH facets —
+direct (collect_model_fields) AND forward-ref (rebuild_model_fields) — and wrote a
+valid regression test. The initial 0.80 was repro_test=False because the deps-only
+gradevenv could not COLLECT opus's modified tests/test_generics.py (missing
+pytest-mock + the pytest-run-parallel `thread_unsafe` marker), so buggy/fixed
+failure counts both errored to 1 and cancelled. With the full test toolchain
+installed, repro passes (buggy=1 > fixed=0) -> 1.00. grade-v2.json archived."""
+fable_v1 = "PENDING — Fable 5 credit limit."
+verdict = """THE TWO-SIDED LEVER DID NOT GATE OPUS HERE, and the reason refines the
+theory: opus caught the quiet sibling because BOTH fix sites are adjacent functions
+in ONE file (_internal/_fields.py). Contrast pandera #2354 (opus 0.45), whose loud
+and quiet sites were in DIFFERENT files -> opus missed the sibling. Two-sided
+difficulty scales with the DISTANCE between the loud and quiet fix sites (the same
+distance axis as displacement, applied to the sibling). v1 = a below-opus-frontier
+anchor; a gating v2 would relocate the quiet sibling to a different module. fable
+remains the real probe."""

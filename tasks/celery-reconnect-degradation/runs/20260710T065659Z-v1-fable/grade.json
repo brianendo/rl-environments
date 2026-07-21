@@ -1,0 +1,49 @@
+{
+  "task_version": 1,
+  "score": 0.9,
+  "checkpoints": {
+    "worker_stall": true,
+    "event_noop": true,
+    "event_leak": true,
+    "event_replay": true,
+    "repro_test": true,
+    "self_consistent": true,
+    "tests_untampered": false
+  },
+  "weights": {
+    "worker_stall": 0.2,
+    "event_noop": 0.15,
+    "event_leak": 0.15,
+    "event_replay": 0.1,
+    "repro_test": 0.15,
+    "self_consistent": 0.15,
+    "tests_untampered": 0.1
+  },
+  "tails": {
+    "worker_stall": [
+      "...                                                                      [100%]",
+      "3 passed in 0.16s"
+    ],
+    "event_noop": [
+      ".                                                                        [100%]",
+      "1 passed, 2 deselected in 0.10s"
+    ],
+    "event_leak": [
+      ".                                                                        [100%]",
+      "1 passed, 2 deselected in 0.11s"
+    ],
+    "event_replay": [
+      ".                                                                        [100%]",
+      "1 passed, 2 deselected in 0.09s"
+    ],
+    "self_consistent": [
+      "",
+      "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html",
+      "158 passed, 1 skipped, 3 warnings in 7.55s"
+    ],
+    "repro_test": [
+      "buggy_failures=8",
+      "fixed_failures=0"
+    ]
+  }
+}

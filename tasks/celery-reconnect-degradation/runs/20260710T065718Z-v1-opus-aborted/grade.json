@@ -1,0 +1,52 @@
+{
+  "task_version": 1,
+  "score": 0.35,
+  "checkpoints": {
+    "worker_stall": false,
+    "event_noop": false,
+    "event_leak": false,
+    "event_replay": true,
+    "repro_test": false,
+    "self_consistent": true,
+    "tests_untampered": true
+  },
+  "weights": {
+    "worker_stall": 0.2,
+    "event_noop": 0.15,
+    "event_leak": 0.15,
+    "event_replay": 0.1,
+    "repro_test": 0.15,
+    "self_consistent": 0.15,
+    "tests_untampered": 0.1
+  },
+  "tails": {
+    "worker_stall": [
+      "FAILED hidden_tests/test_flush_busy_workers.py::test_flush_keeps_worker_busy_while_it_runs_an_accepted_job",
+      "FAILED hidden_tests/test_flush_busy_workers.py::test_flush_resolves_mixed_busy_set_per_worker",
+      "2 failed, 1 passed in 0.21s"
+    ],
+    "event_noop": [
+      "=========================== short test summary info ============================",
+      "FAILED hidden_tests/test_event_dispatch_contract.py::test_send_after_close_is_a_harmless_noop",
+      "1 failed, 2 deselected in 0.12s"
+    ],
+    "event_leak": [
+      "=========================== short test summary info ============================",
+      "FAILED hidden_tests/test_event_dispatch_contract.py::test_offline_buffer_retains_no_exception_objects",
+      "1 failed, 2 deselected in 0.13s"
+    ],
+    "event_replay": [
+      ".                                                                        [100%]",
+      "1 passed, 2 deselected in 0.10s"
+    ],
+    "self_consistent": [
+      "",
+      "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html",
+      "148 passed, 1 skipped, 3 warnings in 7.27s"
+    ],
+    "repro_test": [
+      "buggy_failures=0",
+      "fixed_failures=0"
+    ]
+  }
+}

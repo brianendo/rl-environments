@@ -1,0 +1,9 @@
+{
+  "task": "partial-refund-cent-loss",
+  "model": "opus (claude-opus-4-8 via claude CLI)",
+  "started_utc": "2026-07-09 (retroactive archive; pre-upgrade runner, exact time not captured)",
+  "agent_exit_code": 0,
+  "note": "run #1; archived retroactively after runner upgrade; transcript is console text, not stream-json",
+  "task_version": 1,
+  "task_version_note": "annotated retroactively; version stamping added after these runs"
+}

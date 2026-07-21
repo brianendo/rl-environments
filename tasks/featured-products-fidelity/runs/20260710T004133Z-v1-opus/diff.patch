@@ -1,0 +1,110 @@
+diff --git a/examples/screens/featured_products.json b/examples/screens/featured_products.json
+new file mode 100644
+index 0000000..8a56712
+--- /dev/null
++++ b/examples/screens/featured_products.json
+@@ -0,0 +1,92 @@
++{
++  "screen": "featured_products",
++  "version": 1,
++  "data": { "source": "/api/products" },
++  "root": {
++    "type": "stack",
++    "padding": "$space.lg",
++    "spacing": "$space.md",
++    "align": "stretch",
++    "children": [
++      { "type": "text", "value": "Featured this week", "style": "$type.title" },
++      { "type": "text", "value": "Hand-picked from our workshops", "style": "$type.caption" },
++      {
++        "type": "card",
++        "variant": "$card.default",
++        "padding": "$space.md",
++        "children": [
++          {
++            "type": "row",
++            "spacing": "$space.md",
++            "align": "center",
++            "children": [
++              { "type": "image", "bind": "products.0.image_url", "size": "$size.thumb", "alt": "Product photo" },
++              {
++                "type": "stack",
++                "spacing": "$space.xs",
++                "grow": 1,
++                "children": [
++                  { "type": "text", "bind": "products.0.name", "style": "$type.body_strong" },
++                  { "type": "text", "bind": "products.0.vendor", "style": "$type.caption" }
++                ]
++              },
++              { "type": "text", "bind": "products.0.price_cents", "style": "$type.body_strong", "format": "money" }
++            ]
++          }
++        ]
++      },
++      {
++        "type": "card",
++        "variant": "$card.default",
++        "padding": "$space.md",
++        "children": [
++          {
++            "type": "row",
++            "spacing": "$space.md",
++            "align": "center",
++            "children": [
++              { "type": "image", "bind": "products.1.image_url", "size": "$size.thumb", "alt": "Product photo" },
++              {
++                "type": "stack",
++                "spacing": "$space.xs",
++                "grow": 1,
++                "children": [
++                  { "type": "text", "bind": "products.1.name", "style": "$type.body_strong" },
++                  { "type": "text", "bind": "products.1.vendor", "style": "$type.caption" }
++                ]
++              },
++              { "type": "text", "bind": "products.1.price_cents", "style": "$type.body_strong", "format": "money" }
++            ]
++          }
++        ]
++      },
++      {
++        "type": "card",
++        "variant": "$card.default",
++        "padding": "$space.md",
++        "children": [
++          {
++            "type": "row",
++            "spacing": "$space.md",
++            "align": "center",
++            "children": [
++              { "type": "image", "bind": "products.2.image_url", "size": "$size.thumb", "alt": "Product photo" },
++              {
++                "type": "stack",
++                "spacing": "$space.xs",
++                "grow": 1,
++                "children": [
++                  { "type": "text", "bind": "products.2.name", "style": "$type.body_strong" },
++                  { "type": "text", "bind": "products.2.vendor", "style": "$type.caption" }
++                ]
++              },
++              { "type": "text", "bind": "products.2.price_cents", "style": "$type.body_strong", "format": "money" }
++            ]
++          }
++        ]
++      },
++      { "type": "spacer", "grow": 1 },
++      { "type": "button", "label": "Browse all products", "action": "browse_products", "variant": "$button.primary" }
++    ]
++  }
++}
+diff --git a/server/__pycache__/__init__.cpython-39.pyc b/server/__pycache__/__init__.cpython-39.pyc
+new file mode 100644
+index 0000000..55ea5f1
+Binary files /dev/null and b/server/__pycache__/__init__.cpython-39.pyc differ
+diff --git a/server/__pycache__/app.cpython-39.pyc b/server/__pycache__/app.cpython-39.pyc
+new file mode 100644
+index 0000000..c497464
+Binary files /dev/null and b/server/__pycache__/app.cpython-39.pyc differ
+diff --git a/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..ed62493
+Binary files /dev/null and b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc differ

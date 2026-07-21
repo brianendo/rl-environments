@@ -1,0 +1,11 @@
+{
+  "task": "anyio-lock-cancellation-deadlock",
+  "task_version": 1,
+  "task_commit": "20c4542",
+  "task_tree_dirty": true,
+  "model": "fable",
+  "started_utc": "20260710T054156Z",
+  "duration_seconds": 660,
+  "agent_exit_code": 0,
+  "sandbox": "/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T//alcd-task-run-CIG8ts"
+}

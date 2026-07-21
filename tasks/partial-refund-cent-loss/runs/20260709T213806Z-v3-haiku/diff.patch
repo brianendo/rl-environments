@@ -1,0 +1,116 @@
+diff --git a/__pycache__/conftest.cpython-39-pytest-8.4.2.pyc b/__pycache__/conftest.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..3f36779
+Binary files /dev/null and b/__pycache__/conftest.cpython-39-pytest-8.4.2.pyc differ
+diff --git a/libs/__pycache__/__init__.cpython-39.pyc b/libs/__pycache__/__init__.cpython-39.pyc
+index dfba46a..d3cc5f8 100644
+Binary files a/libs/__pycache__/__init__.cpython-39.pyc and b/libs/__pycache__/__init__.cpython-39.pyc differ
+diff --git a/libs/money/__init__.py b/libs/money/__init__.py
+index 9aa5b98..31567a6 100644
+--- a/libs/money/__init__.py
++++ b/libs/money/__init__.py
+@@ -41,6 +41,7 @@ class Money:
+         """Split this amount into integer-cent shares proportional to ``weights``.
+ 
+         Weights are unitless non-negative integers (at least one positive).
++        Ensures the sum of allocated shares equals the original amount exactly.
+         """
+         if not weights:
+             raise ValueError("weights must be non-empty")
+@@ -49,7 +50,15 @@ class Money:
+         total = sum(weights)
+         if total == 0:
+             raise ValueError("at least one weight must be positive")
+-        return [Money(round(self.cents * w / total)) for w in weights]
++
++        shares = [self.cents * w // total for w in weights]
++        remainder = self.cents - sum(shares)
++
++        if remainder > 0:
++            for i in range(remainder):
++                shares[i % len(shares)] += 1
++
++        return [Money(s) for s in shares]
+ 
+     def percent_of(self, bps: int) -> "Money":
+         """Return the given basis-point fraction of this amount, rounded down.
+diff --git a/libs/money/__pycache__/__init__.cpython-39.pyc b/libs/money/__pycache__/__init__.cpython-39.pyc
+index 7095690..622df0d 100644
+Binary files a/libs/money/__pycache__/__init__.cpython-39.pyc and b/libs/money/__pycache__/__init__.cpython-39.pyc differ
+diff --git a/libs/money/tests/__pycache__/test_money.cpython-39-pytest-8.4.2.pyc b/libs/money/tests/__pycache__/test_money.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..be81e24
+Binary files /dev/null and b/libs/money/tests/__pycache__/test_money.cpython-39-pytest-8.4.2.pyc differ
+diff --git a/libs/money/tests/test_money.py b/libs/money/tests/test_money.py
+index 6241e37..1b5ffc5 100644
+--- a/libs/money/tests/test_money.py
++++ b/libs/money/tests/test_money.py
+@@ -25,6 +25,19 @@ def test_allocate_even_three_way():
+     assert shares == [Money(300)] * 3
+ 
+ 
++def test_allocate_uneven_three_way_sums_correctly():
++    # Regression: allocate() was rounding each proportion independently,
++    # causing distribution loss where the sum didn't equal the original amount.
++    shares = Money(1000).allocate([400, 400, 400])
++    assert sum(s.to_cents() for s in shares) == 1000
++
++
++def test_allocate_odd_cents_sums_correctly():
++    # Another distribution loss case: 1001 cents across 3 equal weights
++    shares = Money(1001).allocate([1, 1, 1])
++    assert sum(s.to_cents() for s in shares) == 1001
++
++
+ def test_allocate_rejects_bad_weights():
+     with pytest.raises(ValueError):
+         Money(100).allocate([])
+diff --git a/services/__pycache__/__init__.cpython-39.pyc b/services/__pycache__/__init__.cpython-39.pyc
+index d884548..ccad656 100644
+Binary files a/services/__pycache__/__init__.cpython-39.pyc and b/services/__pycache__/__init__.cpython-39.pyc differ
+diff --git a/services/orders/__pycache__/__init__.cpython-39.pyc b/services/orders/__pycache__/__init__.cpython-39.pyc
+index c7898d3..2f98ea1 100644
+Binary files a/services/orders/__pycache__/__init__.cpython-39.pyc and b/services/orders/__pycache__/__init__.cpython-39.pyc differ
+diff --git a/services/orders/__pycache__/ledger.cpython-39.pyc b/services/orders/__pycache__/ledger.cpython-39.pyc
+index 0ab32aa..b54390c 100644
+Binary files a/services/orders/__pycache__/ledger.cpython-39.pyc and b/services/orders/__pycache__/ledger.cpython-39.pyc differ
+diff --git a/services/orders/__pycache__/models.cpython-39.pyc b/services/orders/__pycache__/models.cpython-39.pyc
+index e449175..43ff04b 100644
+Binary files a/services/orders/__pycache__/models.cpython-39.pyc and b/services/orders/__pycache__/models.cpython-39.pyc differ
+diff --git a/services/orders/__pycache__/payouts.cpython-39.pyc b/services/orders/__pycache__/payouts.cpython-39.pyc
+index f97e1bc..bb18dd5 100644
+Binary files a/services/orders/__pycache__/payouts.cpython-39.pyc and b/services/orders/__pycache__/payouts.cpython-39.pyc differ
+diff --git a/services/orders/__pycache__/pricing.cpython-39.pyc b/services/orders/__pycache__/pricing.cpython-39.pyc
+index 645f22a..e85316f 100644
+Binary files a/services/orders/__pycache__/pricing.cpython-39.pyc and b/services/orders/__pycache__/pricing.cpython-39.pyc differ
+diff --git a/services/orders/__pycache__/refunds.cpython-39.pyc b/services/orders/__pycache__/refunds.cpython-39.pyc
+index f40c3a9..3e547ae 100644
+Binary files a/services/orders/__pycache__/refunds.cpython-39.pyc and b/services/orders/__pycache__/refunds.cpython-39.pyc differ
+diff --git a/services/orders/payouts.py b/services/orders/payouts.py
+index af48371..777a78f 100644
+--- a/services/orders/payouts.py
++++ b/services/orders/payouts.py
+@@ -9,10 +9,8 @@ PLATFORM_FEE_BPS = 250  # 2.5%
+ 
+ def platform_split(order: Order, fee_bps: int = PLATFORM_FEE_BPS) -> tuple[Money, Money]:
+     """Split the charged total into (seller_pool, platform_fee)."""
+-    # TODO(alex): payout fee occasionally differs by a cent from finance's
+-    # spreadsheet; probably their rounding. Revisit after Q2 close.
+     platform_fee = order.charged_total.percent_of(fee_bps)
+-    seller_pool = order.charged_total.percent_of(10_000 - fee_bps)
++    seller_pool = order.charged_total - platform_fee
+     return seller_pool, platform_fee
+ 
+ 
+diff --git a/tests/__pycache__/test_ledger.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_ledger.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..d015858
+Binary files /dev/null and b/tests/__pycache__/test_ledger.cpython-39-pytest-8.4.2.pyc differ
+diff --git a/tests/__pycache__/test_payouts.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_payouts.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..3000a2b
+Binary files /dev/null and b/tests/__pycache__/test_payouts.cpython-39-pytest-8.4.2.pyc differ
+diff --git a/tests/__pycache__/test_refunds.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_refunds.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..d28c6a3
+Binary files /dev/null and b/tests/__pycache__/test_refunds.cpython-39-pytest-8.4.2.pyc differ

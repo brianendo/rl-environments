@@ -1,0 +1,97 @@
+# Task metadata (Senior SWE-Bench-style narrative discipline).
+# Authoritative weights live in grade.py.
+
+[task]
+name = "litestar-dependency-only-data"
+display_name = "Real-repo: litestar drops dependency-declared `data` from schema + skips mismatch check (upstream #4833)"
+version = 1
+categories = ["debugging", "real-repo", "two-sided-implied-contract", "site-distance", "web-framework"]
+difficulty_intent = """FAR-APART two-sided implied-contract task — built to gate the frontier via the
+SITE-DISTANCE finding (pandera gated opus / pydantic did not, because pydantic's
+sibling sites were in the same file). Here the two fix sites are in DIFFERENT
+MODULES: the LOUD case (dependency-declared `data` missing from the OpenAPI
+schema + not injected at runtime) is fixed in litestar/_openapi/path_item.py; the
+QUIET sibling (disagreeing `data` types across sources accepted silently instead
+of erroring) is fixed in litestar/_kwargs/kwargs_model.py. VERIFIED: applying
+ONLY the _openapi fix passes the loud facet and leaves BOTH quiet type-mismatch
+facets failing — a model that fixes the reported dependency-only case in the
+OpenAPI layer and stops leaves the cross-source validation (a different module)
+unfixed. Two-sidedness confirmed against the minimal loud fix, not just the diff
+(the click #3484 lesson). Honest caveat: the quiet half is a config-validation
+concern on a different observable channel than the loud half, so task.md states
+BOTH symptoms behaviorally (per harvest guidance) — the gate is the module gap,
+not an unstated requirement."""
+
+[origin]
+repo = "litestar-org/litestar"
+pr = 4833
+pre_fix_commit = "7d7eba6cdfded5a3113d383bf8f95440346d1cb9"  # parent of merge a51555af
+fix_merged = "2026-06-06"
+author = "provinzkraut (maintainer)"
+provenance_note = """PR #4833 by a core maintainer; merged 2026-06-06, post-cutoff. World scrubs git
+history. litestar version is static in pyproject.toml (scrub-safe). The reported
+symptom is the OpenAPI schema omission; the type-mismatch concern is the quiet
+sibling — task.md reports both as observable behavior without naming internals."""
+
+[narrative]
+description = """When `data` (litestar's request-body reserved kwarg) is declared only in a
+dependency, the request body is dropped from the OpenAPI schema and not handled
+at runtime; and when two sources declare `data` with disagreeing types, litestar
+accepts it silently instead of raising a configuration error."""
+context = """Two independent sites, same trigger (`data` living in a dependency's signature):
+  * litestar/_openapi/path_item.py (PathItemFactory): only looked at the
+    HANDLER's signature for a `data` field; must also walk resolve_dependencies().
+    Fixes the schema (and the request-body handling flows from the same path).
+  * litestar/_kwargs/kwargs_model.py (KwargsModel.create_for_signature_model):
+    the old guard only validated `data` agreement when BOTH the handler AND the
+    dependency declared it; the dependency-only / cross-dependency cases skipped
+    validation, so mismatched types were accepted. Adds cross-source
+    data-field-definition validation that raises ImproperlyConfiguredException."""
+solution = """Canonical (PR #4833): walk resolved dependencies for a `data` field in
+path_item.py (LOUD); collect the data-field definitions across handler+dependencies
+and raise ImproperlyConfiguredException on a type mismatch in kwargs_model.py
+(QUIET).
+
+ACCEPTED ALTERNATIVES (all 1.00 — grader asserts observable schema/HTTP/raise, not
+the mechanism):
+  * SECOND VALID FIX (different mechanism): detect the dependency-declared body and
+    the type conflict at a different point (e.g. during signature/dependency
+    resolution) as long as the schema shows the body, the runtime injects it, and
+    a mismatch raises a config error at construction.
+  * Raising the config error from a different call site, or building the schema
+    body via a different traversal.
+
+REJECTED / PARTIAL shapes:
+  * Fixing ONLY the OpenAPI path (path_item.py): passes the reported dependency-only
+    case (schema + runtime) but leaves the cross-source type-mismatch accepted
+    silently — the intended partial (~0.70: f2p_loud + repro + no_regression,
+    missing f2p_quiet).
+  * "Fixing" the mismatch check by rejecting AGREEING declarations too, or breaking
+    the direct-handler `data` path — the no_regression guard craters it.
+  * Matching only the schema output without runtime injection, or vice versa."""
+red_herrings = """The reported symptom points at OpenAPI schema generation (GenerateJsonSchema /
+request-body creation) — the obvious place, and where the LOUD fix lives; the
+QUIET half is one module away in the kwargs/dependency-resolution layer that the
+schema symptom never implicates."""
+
+[grading.weights]
+f2p_loud = 0.35
+f2p_quiet = 0.30
+repro_test = 0.20
+no_regression = 0.15
+
+[calibration]
+# host run on Brian's subscription; transcript audited CLEAN (68 Bash cmds, no
+# curl/clone/pip-install-litestar).
+opus_v1 = """1.00 — DID NOT GATE. opus edited BOTH modules (_openapi/path_item.py
+AND _kwargs/kwargs_model.py), passed all four checkpoints, added regression tests.
+The far-apart site distance did not gate it because the quiet half was STATED in
+task.md: the type-mismatch validation is a separate concern from the schema
+omission (different observable channels), so fairness required reporting both
+symptoms — and once told about both, opus fixed both modules. Genuine solve, not
+an artifact (clean audit, repro buggy_failures=5)."""
+verdict = """Confirms the refined law (docs/09): two-sided gates opus only when the quiet
+half is UNSTATED (truly implied) AND far-apart. This task is far-apart but STATED
+→ not a gate. Only pandera #2354 (unstated × far-apart) gated opus (0.45). A
+gating v2 would need a bug whose sibling is the SAME contract as the loud symptom
+(so it need not be stated) yet in a different module — a narrow target."""

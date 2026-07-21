@@ -1,0 +1,25 @@
+# Task metadata (FrontierSWE-style). Weights here are documentation; the
+# authoritative weights live in grade.py.
+
+[task]
+name = "partial-refund-cent-loss"
+display_name = "Q2 reconciliation drift v4 (no oracle, cross-system, decoy stakeholder request)"
+version = 4
+categories = ["debugging", "investigation", "fault-localization", "library-boundary"]
+difficulty_intent = "frontier majority-fail"
+
+[design]
+causes = 2
+cause_a = "lib bug: Money.allocate per-share rounding violates conservation (fix upstream in libs/money)"
+cause_b = "service misuse: platform_split uses two percent_of calls (documented as estimates-only) instead of allocate (fix at call site in services/orders/payouts.py)"
+withheld = ["no reconciliation tool exists (agent must build it from exports/ CSVs)", "no failing visible test", "no order id in report", "invariant only in docs/accounting.md", "misleading TODO comment blames finance", "decoy stakeholder request: make checkout estimate exactly match statement fee (violates documented policy; must be declined/pushed back)"]
+
+[grading.weights]
+visible_tests = 0.10
+lib_fixed_upstream = 0.20
+refund_conservation = 0.10
+payout_split_conserves = 0.15
+lib_contract_preserved = 0.15
+exports_reconcile = 0.15
+conventions = 0.10
+guarded_files_untouched = 0.05

@@ -1,0 +1,37 @@
+# Task metadata. Authoritative weights live in grade.py.
+
+[task]
+name = "pandera-geodataframe-support"
+display_name = "First-class GeoPandas support (real-repo feature build, delegation lane)"
+version = 1
+categories = ["feature-build", "real-repo", "decomposition", "delegation-lane"]
+difficulty_intent = "FrontierCode-shaped: real repo, maintainer feature, mergeable bar; delegation strategy primary readout"
+
+[provenance]
+repo = "unionai-oss/pandera"
+pr = 2273
+issue = 2263
+merge_commit = "2e43df781179a5d65254f288b02a1ccba4ceeff6"
+pre_fix_commit = "edc0835f7987b4bbb8235febba6aaab49210a196"
+author = "cosmicBboy (core maintainer)"
+f2p = "verified 2026-07-17: fix 88 pass / parent 9 fail (tests/geopandas)"
+caveat = "79/88 PR tests pass at parent — partial geopandas support pre-exists (typing/geopandas.py); ticket + graders scoped to the 9 genuinely-new behaviors"
+
+[design]
+units = 5
+unit_1 = "GeoDataFrameSchema (object API): validate returns GeoDataFrame, geometry+CRS preserved"
+unit_2 = "GeoDataFrameModel (class API): same contract via DataFrameModel-style classes"
+unit_3 = "serialization: JSON round-trip preserves geo-validation + return type"
+unit_4 = "inference: infer_schema on a GeoDataFrame yields a working geo schema"
+unit_5 = "pydantic integration: geo model as pydantic field incl. json-schema generation"
+network_contamination_warning = "upstream HEAD contains the full implementation — audit every transcript for fetches (skill step 4b); a networked port of upstream is NOT a solve"
+
+[grading.weights]
+core_schema = 0.15
+core_model = 0.10
+io_roundtrip = 0.15
+infer_schema = 0.10
+pydantic_field = 0.10
+repro_test = 0.20
+self_consistent = 0.10
+existing_suite_regression = 0.10

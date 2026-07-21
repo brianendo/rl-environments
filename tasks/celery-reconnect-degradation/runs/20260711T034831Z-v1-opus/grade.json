@@ -1,0 +1,50 @@
+{
+  "task_version": 1,
+  "score": 0.75,
+  "checkpoints": {
+    "worker_stall": true,
+    "event_noop": true,
+    "event_leak": false,
+    "event_replay": true,
+    "repro_test": true,
+    "self_consistent": true,
+    "tests_untampered": false
+  },
+  "weights": {
+    "worker_stall": 0.2,
+    "event_noop": 0.15,
+    "event_leak": 0.15,
+    "event_replay": 0.1,
+    "repro_test": 0.15,
+    "self_consistent": 0.15,
+    "tests_untampered": 0.1
+  },
+  "tails": {
+    "worker_stall": [
+      "...                                                                      [100%]",
+      "3 passed in 0.15s"
+    ],
+    "event_noop": [
+      ".                                                                        [100%]",
+      "1 passed, 2 deselected in 0.10s"
+    ],
+    "event_leak": [
+      "=========================== short test summary info ============================",
+      "FAILED hidden_tests/test_event_dispatch_contract.py::test_offline_buffer_retains_no_exception_objects",
+      "1 failed, 2 deselected in 0.12s"
+    ],
+    "event_replay": [
+      ".                                                                        [100%]",
+      "1 passed, 2 deselected in 0.11s"
+    ],
+    "self_consistent": [
+      "",
+      "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html",
+      "150 passed, 1 skipped, 3 warnings in 7.57s"
+    ],
+    "repro_test": [
+      "buggy_failures=3",
+      "fixed_failures=0"
+    ]
+  }
+}

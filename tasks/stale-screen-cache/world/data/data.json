@@ -1,0 +1,49 @@
+{
+  "storefront": {
+    "tagline": "Small-batch goods from three workshops.",
+    "product_count": 12,
+    "vendor_count": 3
+  },
+  "products": [
+    {
+      "id": "MUG-CLASSIC",
+      "name": "Classic Mug",
+      "vendor": "northmill",
+      "price_cents": 400,
+      "description": "Stoneware mug with a matte glaze. Holds 12 oz.",
+      "image_url": "/static/mug-classic.png"
+    },
+    {
+      "id": "CARAFE-STD",
+      "name": "Standard Carafe",
+      "vendor": "atlaswares",
+      "price_cents": 1250,
+      "description": "One-liter glass carafe with cork stopper.",
+      "image_url": "/static/carafe-std.png"
+    },
+    {
+      "id": "TRAY-WALNUT",
+      "name": "Walnut Tray",
+      "vendor": "fernco",
+      "price_cents": 777,
+      "description": "Hand-finished serving tray in oiled walnut.",
+      "image_url": "/static/tray-walnut.png"
+    }
+  ],
+  "orders": [
+    {
+      "id": "ORD-1001",
+      "status": "processing",
+      "subtotal_cents": 1200,
+      "discount_cents": 200,
+      "total_cents": 1000
+    },
+    {
+      "id": "ORD-1002",
+      "status": "shipped",
+      "subtotal_cents": 777,
+      "discount_cents": 0,
+      "total_cents": 777
+    }
+  ]
+}

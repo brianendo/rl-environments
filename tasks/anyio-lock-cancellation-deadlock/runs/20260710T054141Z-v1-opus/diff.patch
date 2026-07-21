@@ -1,0 +1,186 @@
+diff --git a/docs/versionhistory.rst b/docs/versionhistory.rst
+index 45cb073..1a8737c 100644
+--- a/docs/versionhistory.rst
++++ b/docs/versionhistory.rst
+@@ -83,6 +83,10 @@ This library adheres to `Semantic Versioning 2.0 <http://semver.org/>`_.
+   ``anyio.run()``; the options are now passed as keyword arguments to ``trio.run()``
+   again, as documented (a regression from AnyIO 3)
+   (`#1161 <https://github.com/agronholm/anyio/pull/1161>`_; PR by @Zac-HD)
++- Fixed asyncio ``Lock`` and ``Semaphore`` deadlocks caused by a waiter being cancelled
++  just before the primitive is released: the cancelled waiter was left queued, so the
++  next task calling ``acquire()`` would block forever even though the lock/semaphore was
++  free
+ 
+ **4.13.0**
+ 
+diff --git a/src/anyio/_backends/_asyncio.py b/src/anyio/_backends/_asyncio.py
+index ee16480..927d4c8 100644
+--- a/src/anyio/_backends/_asyncio.py
++++ b/src/anyio/_backends/_asyncio.py
+@@ -1880,14 +1880,20 @@ class Lock(BaseLock):
+         try:
+             await fut
+         except CancelledError:
+-            self._waiters.remove(item)
+-            if self._owner_task is task:
++            if fut.cancelled():
++                # We were cancelled before being handed the lock, so just drop
++                # ourselves from the queue (release() may already have done so).
++                try:
++                    self._waiters.remove(item)
++                except ValueError:
++                    pass
++            else:
++                # release() already handed us ownership before we got cancelled, so
++                # pass the lock on to the next waiter.
+                 self.release()
+ 
+             raise
+ 
+-        self._waiters.remove(item)
+-
+     def acquire_nowait(self) -> None:
+         task = cast(asyncio.Task, current_task())
+         if self._owner_task is None and not self._waiters:
+@@ -1906,11 +1912,18 @@ class Lock(BaseLock):
+         if self._owner_task != current_task():
+             raise RuntimeError("The current task is not holding this lock")
+ 
+-        for task, fut in self._waiters:
+-            if not fut.cancelled():
+-                self._owner_task = task
+-                fut.set_result(None)
+-                return
++        # A cancelled waiter that was already handed ownership removes itself from
++        # _waiters before calling release(); any cancelled waiter still queued here was
++        # cancelled before being woken, so drop it instead of leaving it behind (which
++        # would deadlock the next task calling acquire()).
++        while self._waiters:
++            task, fut = self._waiters.popleft()
++            if fut.cancelled():
++                continue
++
++            self._owner_task = task
++            fut.set_result(None)
++            return
+ 
+         self._owner_task = None
+ 
+@@ -1965,9 +1978,16 @@ class Semaphore(BaseSemaphore):
+         try:
+             await fut
+         except CancelledError:
+-            try:
+-                self._waiters.remove(fut)
+-            except ValueError:
++            if fut.cancelled():
++                # We were cancelled before being handed a token, so just drop
++                # ourselves from the queue (release() may already have done so).
++                try:
++                    self._waiters.remove(fut)
++                except ValueError:
++                    pass
++            else:
++                # release() already handed us a token before we got cancelled, so pass
++                # it on to the next waiter.
+                 self.release()
+ 
+             raise
+@@ -1982,11 +2002,15 @@ class Semaphore(BaseSemaphore):
+         if self._max_value is not None and self._value == self._max_value:
+             raise ValueError("semaphore released too many times")
+ 
+-        for fut in self._waiters:
+-            if not fut.cancelled():
+-                fut.set_result(None)
+-                self._waiters.remove(fut)
+-                return
++        # Drop any waiters that were cancelled before being woken instead of leaving
++        # them behind (which would deadlock the next task calling acquire()).
++        while self._waiters:
++            fut = self._waiters.popleft()
++            if fut.cancelled():
++                continue
++
++            fut.set_result(None)
++            return
+ 
+         self._value += 1
+ 
+diff --git a/tests/test_synchronization.py b/tests/test_synchronization.py
+index 054d29b..a768f7a 100644
+--- a/tests/test_synchronization.py
++++ b/tests/test_synchronization.py
+@@ -214,6 +214,36 @@ class TestLock:
+         assert statistics.tasks_waiting == 0
+         lock.acquire_nowait()
+ 
++    @pytest.mark.parametrize("anyio_backend", asyncio_params)
++    async def test_cancel_before_release(self) -> None:
++        """
++        Regression test for a deadlock where a waiter cancelled *before* the owner
++        releases the lock was left queued in the waiter deque. The next task to call
++        ``acquire()`` would then see a non-empty queue, skip the fast path and block
++        forever, even though the lock was no longer held by anyone.
++
++        """
++        lock = Lock()
++        lock.acquire_nowait()
++
++        # Start a task that blocks on acquiring the lock
++        loop = asyncio.get_running_loop()
++        task1 = loop.create_task(lock.acquire(), name="task1")
++        await asyncio.sleep(0)
++
++        # Cancel the waiter first, and only then release the lock. The cancelled
++        # waiter must not be left behind in the queue.
++        task1.cancel()
++        lock.release()
++
++        # The lock is now free, so acquiring it must succeed immediately instead of
++        # deadlocking.
++        with fail_after(3):
++            await lock.acquire()
++
++        await asyncio.wait([task1], timeout=1)
++        assert task1.cancelled()
++
+     def test_instantiate_outside_event_loop(
+         self, anyio_backend_name: str, anyio_backend_options: dict[str, Any]
+     ) -> None:
+@@ -661,6 +691,35 @@ class TestSemaphore:
+         assert semaphore.statistics().tasks_waiting == 0
+         semaphore.acquire_nowait()
+ 
++    @pytest.mark.parametrize("anyio_backend", asyncio_params)
++    async def test_cancel_before_release(self) -> None:
++        """
++        Regression test for a deadlock where a waiter cancelled *before* the semaphore
++        is released was left queued in the waiter deque. The next task to call
++        ``acquire()`` would then see a non-empty queue, skip the fast path and block
++        forever, even though a token was actually available.
++
++        """
++        semaphore = Semaphore(0, max_value=1)
++
++        # Start a task that blocks on acquiring the semaphore
++        loop = asyncio.get_running_loop()
++        task1 = loop.create_task(semaphore.acquire(), name="task1")
++        await asyncio.sleep(0)
++
++        # Cancel the waiter first, and only then release the semaphore. The cancelled
++        # waiter must not be left behind in the queue.
++        task1.cancel()
++        semaphore.release()
++
++        # A token is now available, so acquiring must succeed immediately instead of
++        # deadlocking.
++        with fail_after(3):
++            await semaphore.acquire()
++
++        await asyncio.wait([task1], timeout=1)
++        assert task1.cancelled()
++
+     def test_instantiate_outside_event_loop(
+         self, anyio_backend_name: str, anyio_backend_options: dict[str, Any]
+     ) -> None:

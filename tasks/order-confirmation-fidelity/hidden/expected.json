@@ -1,0 +1,453 @@
+{
+  "screen": "order_confirmation",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "checks": [
+    {
+      "kind": "present",
+      "type": "stack",
+      "tolerance": 2,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844
+      },
+      "styles": {
+        "flexDirection": "column",
+        "gap": "16px",
+        "padding": "24px",
+        "alignItems": "stretch"
+      }
+    },
+    {
+      "kind": "present",
+      "type": "stack",
+      "tolerance": 2,
+      "rect": {
+        "x": 24,
+        "y": 24,
+        "width": 342,
+        "height": 49.6
+      },
+      "styles": {
+        "flexDirection": "column",
+        "gap": "4px",
+        "padding": "0px",
+        "alignItems": "center"
+      }
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "rect": {
+        "x": 102.9,
+        "y": 24,
+        "width": 184.2,
+        "height": 28.8
+      },
+      "styles": {
+        "fontSize": "24px",
+        "fontWeight": "700",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "Order confirmed"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "rect": {
+        "x": 148.2,
+        "y": 56.8,
+        "width": 93.6,
+        "height": 16.8
+      },
+      "styles": {
+        "fontSize": "12px",
+        "fontWeight": "400",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "Order ORD-1001"
+    },
+    {
+      "kind": "present",
+      "type": "spacer",
+      "tolerance": 2,
+      "rect": {
+        "x": 24,
+        "y": 89.6,
+        "width": 342,
+        "height": 8
+      }
+    },
+    {
+      "kind": "present",
+      "type": "card",
+      "tolerance": 2,
+      "rect": {
+        "x": 24,
+        "y": 113.6,
+        "width": 342,
+        "height": 117.5
+      },
+      "styles": {
+        "backgroundColor": "rgb(237, 243, 238)",
+        "borderRadius": "8px",
+        "borderColor": "rgb(228, 224, 214)"
+      }
+    },
+    {
+      "kind": "present",
+      "type": "stack",
+      "tolerance": 2,
+      "rect": {
+        "x": 41,
+        "y": 130.6,
+        "width": 308,
+        "height": 83.5
+      },
+      "styles": {
+        "flexDirection": "column",
+        "gap": "8px",
+        "padding": "0px",
+        "alignItems": "stretch"
+      }
+    },
+    {
+      "kind": "present",
+      "type": "row",
+      "tolerance": 2,
+      "rect": {
+        "x": 41,
+        "y": 130.6,
+        "width": 308,
+        "height": 22.5
+      },
+      "styles": {
+        "flexDirection": "row",
+        "gap": "8px",
+        "padding": "0px",
+        "alignItems": "flex-start"
+      }
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "rect": {
+        "x": 41,
+        "y": 130.6,
+        "width": 253.4,
+        "height": 22.5
+      },
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "400",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "Subtotal"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "rect": {
+        "x": 302.4,
+        "y": 130.6,
+        "width": 46.6,
+        "height": 22.5
+      },
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "400",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "$12.00"
+    },
+    {
+      "kind": "present",
+      "type": "row",
+      "tolerance": 2,
+      "rect": {
+        "x": 41,
+        "y": 161.1,
+        "width": 308,
+        "height": 22.5
+      },
+      "styles": {
+        "flexDirection": "row",
+        "gap": "8px",
+        "padding": "0px",
+        "alignItems": "flex-start"
+      }
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "rect": {
+        "x": 41,
+        "y": 161.1,
+        "width": 260.1,
+        "height": 22.5
+      },
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "400",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "Discount"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "rect": {
+        "x": 309.1,
+        "y": 161.1,
+        "width": 39.9,
+        "height": 22.5
+      },
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "400",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "$2.00"
+    },
+    {
+      "kind": "present",
+      "type": "row",
+      "tolerance": 2,
+      "rect": {
+        "x": 41,
+        "y": 191.6,
+        "width": 308,
+        "height": 22.5
+      },
+      "styles": {
+        "flexDirection": "row",
+        "gap": "8px",
+        "padding": "0px",
+        "alignItems": "flex-start"
+      }
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "rect": {
+        "x": 41,
+        "y": 191.6,
+        "width": 250.5,
+        "height": 22.5
+      },
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "600",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "Total charged"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "rect": {
+        "x": 299.5,
+        "y": 191.6,
+        "width": 49.5,
+        "height": 22.5
+      },
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "600",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "$10.00"
+    },
+    {
+      "kind": "present",
+      "type": "row",
+      "tolerance": 2,
+      "rect": {
+        "x": 24,
+        "y": 247.1,
+        "width": 342,
+        "height": 73.3
+      },
+      "styles": {
+        "flexDirection": "row",
+        "gap": "16px",
+        "padding": "0px",
+        "alignItems": "stretch"
+      }
+    },
+    {
+      "kind": "present",
+      "type": "card",
+      "tolerance": 2,
+      "rect": {
+        "x": 24,
+        "y": 247.1,
+        "width": 163,
+        "height": 73.3
+      },
+      "styles": {
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderRadius": "8px",
+        "borderColor": "rgb(228, 224, 214)"
+      }
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "rect": {
+        "x": 41,
+        "y": 264.1,
+        "width": 129,
+        "height": 22.5
+      },
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "600",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "processing"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "rect": {
+        "x": 41,
+        "y": 286.6,
+        "width": 129,
+        "height": 16.8
+      },
+      "styles": {
+        "fontSize": "12px",
+        "fontWeight": "400",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "Status"
+    },
+    {
+      "kind": "present",
+      "type": "card",
+      "tolerance": 2,
+      "rect": {
+        "x": 203,
+        "y": 247.1,
+        "width": 163,
+        "height": 73.3
+      },
+      "styles": {
+        "backgroundColor": "rgb(255, 255, 255)",
+        "borderRadius": "8px",
+        "borderColor": "rgb(228, 224, 214)"
+      }
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "rect": {
+        "x": 220,
+        "y": 264.1,
+        "width": 129,
+        "height": 22.5
+      },
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "600",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "USPS Ground"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "rect": {
+        "x": 220,
+        "y": 286.6,
+        "width": 129,
+        "height": 16.8
+      },
+      "styles": {
+        "fontSize": "12px",
+        "fontWeight": "400",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "Carrier"
+    },
+    {
+      "kind": "present",
+      "type": "spacer",
+      "tolerance": 2,
+      "rect": {
+        "x": 24,
+        "y": 336.4,
+        "width": 342,
+        "height": 381.6
+      }
+    },
+    {
+      "kind": "present",
+      "type": "stack",
+      "tolerance": 2,
+      "rect": {
+        "x": 24,
+        "y": 734,
+        "width": 342,
+        "height": 86
+      },
+      "styles": {
+        "flexDirection": "column",
+        "gap": "8px",
+        "padding": "0px",
+        "alignItems": "stretch"
+      }
+    },
+    {
+      "kind": "present",
+      "type": "button",
+      "tolerance": 2,
+      "rect": {
+        "x": 24,
+        "y": 734,
+        "width": 342,
+        "height": 38
+      },
+      "styles": {
+        "backgroundColor": "rgb(47, 111, 79)",
+        "color": "rgb(255, 255, 255)",
+        "borderRadius": "8px"
+      },
+      "text": "Track shipment"
+    },
+    {
+      "kind": "present",
+      "type": "button",
+      "tolerance": 2,
+      "rect": {
+        "x": 24,
+        "y": 780,
+        "width": 342,
+        "height": 40
+      },
+      "styles": {
+        "backgroundColor": "rgb(255, 255, 255)",
+        "color": "rgb(34, 34, 30)",
+        "borderRadius": "8px"
+      },
+      "text": "Back to home"
+    }
+  ]
+}

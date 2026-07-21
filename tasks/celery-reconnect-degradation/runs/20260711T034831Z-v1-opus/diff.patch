@@ -1,0 +1,331 @@
+diff --git a/celery/concurrency/asynpool.py b/celery/concurrency/asynpool.py
+index 1078384..276ff91 100644
+--- a/celery/concurrency/asynpool.py
++++ b/celery/concurrency/asynpool.py
+@@ -1080,7 +1080,38 @@ class AsynPool(_pool.Pool):
+             self.outbound_buffer.clear()
+             self._active_writers.clear()
+             self._active_writes.clear()
+-            self._busy_workers.clear()
++
++            # Trim _busy_workers down to the workers still executing an
++            # accepted (running) job instead of clearing it outright, so the
++            # fair scheduler keeps avoiding mid-task workers across a broker
++            # reconnect. A worker is marked busy keyed on
++            # job._scheduled_for.inqW_fd at write time; once the body has been
++            # written job._write_to points at the same process, so prefer it
++            # (the process actually executing the job) and fall back to
++            # _scheduled_for.
++            #
++            # intersection_update only ever removes fds from _busy_workers,
++            # never adds one (it filters the existing set rather than
++            # repopulating it), so this trim can't fabricate a phantom-busy
++            # entry that would permanently sideline a healthy worker. Avoiding
++            # double-booking (writing a second task onto a still-running
++            # worker) instead depends on still_busy including every accepted
++            # job's executing fd, which is why we source it from
++            # _write_to/_scheduled_for of the running job above.
++            #
++            # The proc._is_alive() guard keeps the set limited to workers that
++            # are actually still executing: a genuinely running accepted job
++            # always has a live worker, while a worker that died (whose fd may
++            # since have been reused by a fresh replacement) must not be
++            # re-counted as busy.
++            still_busy = set()
++            for job in self._cache.values():
++                if not job._accepted:
++                    continue
++                proc = job._write_to or job._scheduled_for
++                if proc is not None and proc._is_alive():
++                    still_busy.add(proc.inqW_fd)
++            self._busy_workers.intersection_update(still_busy)
+ 
+     def _flush_writer(self, proc, writer):
+         fds = {proc.inq._writer}
+diff --git a/celery/events/dispatcher.py b/celery/events/dispatcher.py
+index 1969fc2..0a8f474 100644
+--- a/celery/events/dispatcher.py
++++ b/celery/events/dispatcher.py
+@@ -141,6 +141,12 @@ class EventDispatcher:
+ 
+     def _publish(self, event, producer, routing_key, retry=False,
+                  retry_policy=None, utcoffset=utcoffset):
++        if producer is None:
++            # The dispatcher was closed (e.g. during a broker reconnect) and
++            # has no producer.  Calling ``None.publish`` would raise
++            # ``AttributeError: 'NoneType' object has no attribute 'publish'``
++            # and flood the logs, so treat this as a no-op instead.
++            return
+         exchange = self.exchange
+         try:
+             producer.publish(
+diff --git a/celery/worker/consumer/consumer.py b/celery/worker/consumer/consumer.py
+index ef81d35..428cacc 100644
+--- a/celery/worker/consumer/consumer.py
++++ b/celery/worker/consumer/consumer.py
+@@ -511,10 +511,11 @@ class Consumer:
+         for bucket in self.task_buckets.values():
+             if bucket:
+                 bucket.clear_pending()
+-        for request_id in reserved_requests:
+-            if request_id in requests:
+-                del requests[request_id]
++        for r in tuple(reserved_requests):
++            if r not in active_requests:
++                requests.pop(r.id, None)
+         reserved_requests.clear()
++        reserved_requests.update(tuple(active_requests))
+         if self.pool and self.pool.flush:
+             self.pool.flush()
+ 
+diff --git a/celery/worker/consumer/events.py b/celery/worker/consumer/events.py
+index 7ff4735..e6a9aa1 100644
+--- a/celery/worker/consumer/events.py
++++ b/celery/worker/consumer/events.py
+@@ -5,6 +5,7 @@
+ from kombu.common import ignore_errors
+ 
+ from celery import bootsteps
++from celery.worker.state import reserved_requests
+ 
+ from .connection import Connection
+ 
+@@ -47,6 +48,12 @@ class Events(bootsteps.StartStopStep):
+         if prev:
+             dis.extend_buffer(prev)
+             dis.flush()
++            # In-flight requests still reference the old (now closed)
++            # dispatcher; re-point them at the new one so their completion
++            # events (task-succeeded/task-failed) are delivered instead of
++            # being published into the dead dispatcher and lost.
++            for request in tuple(reserved_requests):
++                request.eventer = dis
+ 
+     def stop(self, c):
+         pass
+@@ -60,7 +67,7 @@ class Events(bootsteps.StartStopStep):
+             # close custom connection
+             if dispatcher.connection:
+                 ignore_errors(c, dispatcher.connection.close)
+-            ignore_errors(c, dispatcher.close)
++            ignore_errors(c, dispatcher.disable)
+             c.event_dispatcher = None
+             return dispatcher
+ 
+diff --git a/t/unit/concurrency/test_prefork.py b/t/unit/concurrency/test_prefork.py
+index 8f266f7..9647d98 100644
+--- a/t/unit/concurrency/test_prefork.py
++++ b/t/unit/concurrency/test_prefork.py
+@@ -735,6 +735,47 @@ class test_AsynPool:
+         job.discard.assert_called_once()
+         assert gen not in pool._active_writers
+ 
++    @t.skip.if_pypy
++    def test_flush_keeps_busy_workers_running_accepted_jobs(self):
++        """flush() must not forget which pool processes are mid-task.
++
++        flush() runs on every broker reconnect (Consumer.on_close ->
++        pool.flush).  ``_busy_workers`` records, keyed by inqueue fd, which
++        worker processes the fair scheduler is currently feeding.  If flush()
++        clears it outright, then after a reconnect the scheduler believes every
++        process is free and double-books a worker that is still executing an
++        accepted job, so a queued task ends up waiting behind a busy worker
++        while another pool process sits completely idle (the "half-idle
++        worker" symptom).  flush() must instead trim ``_busy_workers`` down to
++        the workers still executing a live accepted job.
++        """
++        pool = asynpool.AsynPool(processes=2, synack=False, threads=False)
++        pool._state = asynpool.RUN
++        pool.maintain_pool = Mock(name='maintain_pool')
++
++        running_proc = Mock(name='running_proc')
++        running_proc._is_alive.return_value = True
++        running_proc.inqW_fd = 7
++
++        running_job = Mock(name='running_job')
++        running_job._accepted = True
++        running_job._write_to = running_proc
++        running_job._scheduled_for = running_proc
++        running_job._writer.return_value = None
++
++        pool._cache = {1: running_job}
++        # fd 7 is a worker still running an accepted job; fd 9 is stale
++        # (no corresponding running job) and must be dropped.
++        pool._busy_workers = {7, 9}
++        pool.outbound_buffer.clear()
++        pool._active_writers.clear()
++
++        pool.flush()
++
++        assert 7 in pool._busy_workers, \
++            "worker still executing an accepted job was wrongly freed"
++        assert 9 not in pool._busy_workers
++
+     def test_process_result(self):
+         x = asynpool.ResultHandler(
+             Mock(), Mock(), {}, Mock(),
+diff --git a/t/unit/events/test_events.py b/t/unit/events/test_events.py
+index ae2c4e4..da1efb7 100644
+--- a/t/unit/events/test_events.py
++++ b/t/unit/events/test_events.py
+@@ -131,6 +131,24 @@ class test_EventDispatcher:
+         eventer = self.app.events.Dispatcher(Mock())
+         eventer.flush(errors=False, groups=False)
+ 
++    def test_publish_without_producer_is_noop(self):
++        """_publish must be a no-op when the producer is None.
++
++        After a broker blip the worker closes the event dispatcher, leaving
++        ``producer`` set to None while events (heartbeats, in-flight task
++        completions) keep being dispatched.  Without a guard ``_publish`` calls
++        ``None.publish`` and raises
++        ``AttributeError: 'NoneType' object has no attribute 'publish'`` which
++        floods the logs from the events machinery.  It must instead return
++        quietly without touching the outbound buffer.
++        """
++        eventer = self.app.events.Dispatcher(
++            Mock(), enabled=False, buffer_while_offline=False)
++        eventer.producer = None
++        # Must not raise AttributeError even though re-raising is enabled.
++        eventer._publish(Event('task-succeeded'), None, 'task.succeeded')
++        assert not eventer._outbound_buffer
++
+     def test_enter_exit(self):
+         with self.app.connection_for_write() as conn:
+             d = self.app.events.Dispatcher(conn)
+diff --git a/t/unit/worker/test_consumer.py b/t/unit/worker/test_consumer.py
+index 26fd6c5..c493dc1 100644
+--- a/t/unit/worker/test_consumer.py
++++ b/t/unit/worker/test_consumer.py
+@@ -16,6 +16,7 @@ from celery.utils.quorum_queues import detect_quorum_queues
+ from celery.worker.consumer.agent import Agent
+ from celery.worker.consumer.consumer import (CANCEL_TASKS_BY_DEFAULT, CLOSE, COLLECT_SOCKET_TIMEOUT, TERMINATE,
+                                              Consumer)
++from celery.worker.consumer.events import Events
+ from celery.worker.consumer.gossip import Gossip
+ from celery.worker.consumer.heart import Heart
+ from celery.worker.consumer.mingle import Mingle
+@@ -509,6 +510,45 @@ class test_Consumer(ConsumerTestCase):
+             c.pool = None
+             c.on_close()
+ 
++    def test_on_close_purges_stale_reserved_requests(self):
++        """on_close() must drop prefetched-but-not-running requests.
++
++        ``reserved_requests`` holds Request *objects* and ``requests`` maps
++        ``id -> Request``.  On every reconnect on_close() must remove the
++        entries for tasks that were merely prefetched (reserved) and never
++        started, otherwise those Request objects stay pinned in the ``requests``
++        dict forever and the worker's RSS creeps upward on reconnect-heavy
++        hosts until the OOM killer steps in.  Active (running) requests must be
++        preserved so their acks still work after the reconnect.
++        """
++        from celery.worker import state as worker_state
++
++        c = self.get_consumer()
++
++        running = Mock(name='running_request')
++        running.id = 'running-id'
++        prefetched = Mock(name='prefetched_request')
++        prefetched.id = 'prefetched-id'
++
++        with patch.object(worker_state, 'requests',
++                          {running.id: running, prefetched.id: prefetched}), \
++                patch.object(worker_state, 'reserved_requests',
++                             {running, prefetched}), \
++                patch.object(worker_state, 'active_requests', {running}), \
++                patch('celery.worker.consumer.consumer.requests',
++                      worker_state.requests), \
++                patch('celery.worker.consumer.consumer.reserved_requests',
++                      worker_state.reserved_requests), \
++                patch('celery.worker.consumer.consumer.active_requests',
++                      worker_state.active_requests):
++            c.on_close()
++
++            # the merely-prefetched request must be gone from the requests map
++            assert prefetched.id not in worker_state.requests
++            # the running request must survive so its late ack still resolves
++            assert running.id in worker_state.requests
++            assert running in worker_state.reserved_requests
++
+     def test_connect_error_handler(self):
+         self.app._connection = _amqp_connection()
+         conn = self.app._connection.return_value
+@@ -1556,3 +1596,61 @@ class test_Gossip:
+         message.headers = {'hostname': g.hostname}
+         g.on_message(prepare, message)
+         g.clock.forward.assert_called_with()
++
++
++class test_Events(ConsumerTestCase):
++    """Regression tests for the Events bootstep reconnect handling."""
++
++    def test_close_disables_dispatcher(self):
++        """_close() must ``disable()`` the old dispatcher, not just ``close()``.
++
++        ``disable()`` flips ``enabled`` to False and fires the ``on_disabled``
++        callbacks; ``close()`` only drops the producer and leaves the old
++        dispatcher marked ``enabled`` with a ``None`` producer.  In-flight
++        requests still holding a reference to that dispatcher would then try to
++        publish through it (``enabled`` is True) and hit a ``None`` producer.
++        """
++        c = self.get_consumer()
++        step = Events(c)  # Events.__init__ resets c.event_dispatcher to None
++
++        dispatcher = Mock(name='dispatcher')
++        dispatcher.connection = None
++        c.event_dispatcher = dispatcher
++        step._close(c)
++
++        dispatcher.disable.assert_called_once_with()
++        dispatcher.close.assert_not_called()
++
++    def test_start_repoints_inflight_request_eventer(self):
++        """start() must re-point in-flight requests at the new dispatcher.
++
++        When the connection recovers a brand new EventDispatcher is created.
++        Requests that were already running across the outage still reference
++        the old (now closed) dispatcher, so their completion events
++        (task-succeeded / task-failed) would be published into a dead
++        dispatcher and silently lost -- the "missing events around the outage
++        windows" symptom.  start() must update ``request.eventer`` to the new
++        dispatcher so those events are delivered.
++        """
++        from celery.worker import state as worker_state
++
++        c = self.get_consumer()
++        c.connection_for_write = Mock(name='connection_for_write')
++
++        step = Events(c)
++
++        old = Mock(name='old_dispatcher')
++        old.groups = None
++        old.connection = None
++        c.event_dispatcher = old
++
++        new = Mock(name='new_dispatcher')
++        c.app.events.Dispatcher = Mock(return_value=new)
++
++        inflight = Mock(name='inflight_request')
++        worker_state.reserved_requests.add(inflight)
++        try:
++            step.start(c)
++            assert inflight.eventer is new
++        finally:
++            worker_state.reserved_requests.discard(inflight)
+diff --git a/t/unit/worker/test_worker.py b/t/unit/worker/test_worker.py
+index d0459ad..7f6e865 100644
+--- a/t/unit/worker/test_worker.py
++++ b/t/unit/worker/test_worker.py
+@@ -183,7 +183,10 @@ class test_Consumer(ConsumerCase):
+         Events.shutdown(c)
+         Heart = find_step(c, consumer.Heart)
+         Heart.shutdown(c)
+-        event_dispatcher.close.assert_called()
++        # _close() must disable() (which fires on_disabled and closes) the old
++        # dispatcher rather than only close() it, so it does not linger marked
++        # ``enabled`` with a None producer.
++        event_dispatcher.disable.assert_called()
+         heart.stop.assert_called_with()
+ 
+     @patch('celery.worker.consumer.consumer.warn')

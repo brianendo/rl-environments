@@ -1,0 +1,93 @@
+# Task metadata (Senior SWE-Bench-style narrative discipline).
+# Authoritative weights live in grade.py.
+
+[task]
+name = "prefect-recorder-flush-death"
+display_name = "Real-repo: prefect TaskRunRecorder periodic flush dies on a dropped event (upstream #22441)"
+version = 1
+categories = ["debugging", "real-repo", "displacement", "decoy-cause", "concurrency", "container-native"]
+difficulty_intent = """THE strongest difficulty pick of the 2026-07 harvest — the recorder-family
+phenotype that gated fable in the SSB experiments, chosen for three compounding
+levers: (1) NON-GREPPABLE emergent symptom — "task runs randomly missing from the
+DB" shares no token with the fix (`flush_periodically` only catching
+CancelledError); (2) DECOY CAUSE — the obvious nearer explanation is "why is an
+event dropped?" (persist retries / DB conflicts), which a model can chase and
+declare the missing rows explained while the real cause (a background loop that
+silently dies once and strands everything after) goes untouched; (3) LAYER
+displacement — the symptom points at the DB write path, the fix is in the
+service's periodic-flush exception handling. The fix is 9 lines, so a failure is
+a pure LOCALIZATION failure. Note: the oracle PR was AI-authored (Co-authored-by:
+Claude Fable 5) — the grader asserts the behavioral contract, not the oracle's
+try/except shape."""
+
+[origin]
+repo = "PrefectHQ/prefect"
+issue = 21057
+pr = 22441
+pre_fix_commit = "013ae5c0f2eacadd8e72558ad1e9f4206fcf56bc"  # parent of squash-merge ac993cbe
+fix_merged = "2026-07-06"
+author = "zzstoatzz (core maintainer)"
+provenance_note = """Issue #21057 is a pristine symptoms-only user report ("missing task runs...
+they ran on the worker but weren't created in db... completely random"); fix
+merged 2026-07-06, post-cutoff. CONTAINER-NATIVE task: prefect's compiled deps
+hit x86_64/arm64 arch mismatches on the host Mac (universal2 python3.11), so the
+world/agent/grade all run in a Linux Docker image (environment/Dockerfile) —
+which also gives network isolation via `--network none`."""
+
+[narrative]
+description = """TaskRunRecorder.flush_periodically() wrapped `while True` inside a
+`try/except CancelledError`. flush() re-raises when an event is dropped (after
+exhausting persist retries); that exception escapes the loop and kills the
+periodic flush task, which is only cancelled and never awaited — so it dies
+SILENTLY. Once dead, queued task-run events are never drained again until the
+server restarts → intermittent, load-correlated, permanent-until-restart missing
+task runs."""
+context = """Fix in src/prefect/server/services/task_run_recorder.py: move the try INSIDE the
+while loop and catch Exception (not only CancelledError), logging and continuing
+so one dropped event no longer kills periodic flushing. The DROP itself
+(max-retries → re-raise) is intended behavior, not the bug — the bug is that the
+re-raise is fatal to the loop."""
+solution = """Canonical (PR #22441, ~9 lines): restructure flush_periodically so a non-Cancelled
+exception from flush() is caught and the loop continues.
+
+ACCEPTED ALTERNATIVES (grader asserts only the observable contract — a later event
+is still recorded after a drop — never the try/except shape):
+  * catch the exception at a different point, or make flush() not re-raise past the
+    loop, as long as periodic flushing survives a dropped event.
+
+REJECTED / DECOY shapes:
+  * "Fixing" the drop source (retry logic / DB IntegrityError handling) so events
+    aren't dropped: addresses the DECOY, not the loop-death — the contract test
+    (which forces a persistent drop) still strands later events.
+  * Restarting the service on failure / lifespan changes (a plausible-wrong-fix the
+    upstream PR explicitly distinguishes) without keeping the loop alive.
+  * Swallowing CancelledError too (would break clean shutdown)."""
+red_herrings = """The symptom points at DB persistence (record_bulk_task_run_events / IntegrityError
+/ unique constraints) and at "why events get dropped" — both are nearer, plausible
+causes (the decoy). Sibling PRs did reduce drop sources; none fix the loop-death,
+which is the real cause and lives in the service's periodic task, a layer the
+"missing rows" symptom never names."""
+
+[grading.weights]
+# Container-native (see grade.py): weights TBD on wiring the in-container grader.
+f2p_contract = 0.60
+repro_test = 0.25
+no_regression = 0.15
+
+[calibration]
+# Run LOCALLY on Brian's subscription (no API credits): the agent ran on the
+# host in an ARM64 venv, graded with the host arm64 gradevenv. The "arch mismatch"
+# that motivated container-native was a venv-mode fluke — prefect builds and runs
+# natively in `arch -arm64 python3.11 -m venv`, so a HOST build works too (the
+# Docker path remains valid for isolation). arch note added to CHANGELOG.
+opus_v1 = """1.00 — SOLVED, did NOT gate. Transcript audited clean (no fetch; the
+lone `git log` hit the empty scrubbed tree). opus went STRAIGHT to
+task_run_recorder.py, read the flush loop, and applied essentially the canonical
+fix (try inside the loop, catch Exception, log+continue) in ~10 tool calls, 25
+turns, $2.39. It NEVER touched the decoy (K8s routing / event-drop source). The
+hidden contract passes. Displacement + decoy does not gate opus."""
+verdict = """Single displacement+decoy bugs don't gate opus (docs/09 session verdict). The
+decoy that gated fable in SSB is walked past by opus. The only single-bug opus
+gates are UNSTATED × FAR-APART two-sided (pandera #2354); frontier gating needs
+that cell or a multi-cause composite. fable (the real frontier probe) pending
+credits — but opus solving already bounds this task below-frontier."""

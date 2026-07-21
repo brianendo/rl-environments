@@ -1,0 +1,181 @@
+diff --git a/celery/concurrency/asynpool.py b/celery/concurrency/asynpool.py
+index 1078384..276ff91 100644
+--- a/celery/concurrency/asynpool.py
++++ b/celery/concurrency/asynpool.py
+@@ -1080,7 +1080,38 @@ class AsynPool(_pool.Pool):
+             self.outbound_buffer.clear()
+             self._active_writers.clear()
+             self._active_writes.clear()
+-            self._busy_workers.clear()
++
++            # Trim _busy_workers down to the workers still executing an
++            # accepted (running) job instead of clearing it outright, so the
++            # fair scheduler keeps avoiding mid-task workers across a broker
++            # reconnect. A worker is marked busy keyed on
++            # job._scheduled_for.inqW_fd at write time; once the body has been
++            # written job._write_to points at the same process, so prefer it
++            # (the process actually executing the job) and fall back to
++            # _scheduled_for.
++            #
++            # intersection_update only ever removes fds from _busy_workers,
++            # never adds one (it filters the existing set rather than
++            # repopulating it), so this trim can't fabricate a phantom-busy
++            # entry that would permanently sideline a healthy worker. Avoiding
++            # double-booking (writing a second task onto a still-running
++            # worker) instead depends on still_busy including every accepted
++            # job's executing fd, which is why we source it from
++            # _write_to/_scheduled_for of the running job above.
++            #
++            # The proc._is_alive() guard keeps the set limited to workers that
++            # are actually still executing: a genuinely running accepted job
++            # always has a live worker, while a worker that died (whose fd may
++            # since have been reused by a fresh replacement) must not be
++            # re-counted as busy.
++            still_busy = set()
++            for job in self._cache.values():
++                if not job._accepted:
++                    continue
++                proc = job._write_to or job._scheduled_for
++                if proc is not None and proc._is_alive():
++                    still_busy.add(proc.inqW_fd)
++            self._busy_workers.intersection_update(still_busy)
+ 
+     def _flush_writer(self, proc, writer):
+         fds = {proc.inq._writer}
+diff --git a/t/unit/concurrency/test_prefork.py b/t/unit/concurrency/test_prefork.py
+index 8f266f7..e964b11 100644
+--- a/t/unit/concurrency/test_prefork.py
++++ b/t/unit/concurrency/test_prefork.py
+@@ -735,6 +735,132 @@ class test_AsynPool:
+         job.discard.assert_called_once()
+         assert gen not in pool._active_writers
+ 
++    @t.skip.if_pypy
++    @patch('billiard.pool.Pool._create_worker_process')
++    def test_flush_keeps_busy_marker_for_running_job(
++            self, _create_worker_process):
++        """flush() must not forget which workers are executing a task.
++
++        flush() runs on broker connection loss.  Clearing _busy_workers
++        outright made the fair scheduler believe every worker was idle, so
++        the first task received after reconnect could be written to the
++        inqueue of a worker still executing a long task, where it would sit
++        until that task finished even though other workers were idle.
++        """
++        pool = asynpool.AsynPool(processes=2, synack=False, threads=False)
++        pool._state = asynpool.RUN
++        pool.maintain_pool = Mock(name='maintain_pool')
++
++        busy_proc = Mock(name='busy_proc')
++        busy_proc._is_alive.return_value = True
++        busy_proc.inqW_fd = 10
++
++        running_job = Mock(name='running_job')
++        running_job._accepted = True
++        running_job._write_to = busy_proc
++        running_job._scheduled_for = busy_proc
++        running_job._writer.return_value = None
++
++        pool._cache = {7: running_job}
++        pool._busy_workers = {busy_proc.inqW_fd}
++        pool.outbound_buffer.clear()
++        pool._active_writers.clear()
++
++        pool.flush()
++
++        assert busy_proc.inqW_fd in pool._busy_workers
++
++    @t.skip.if_pypy
++    @patch('billiard.pool.Pool._create_worker_process')
++    def test_flush_removes_stale_busy_markers(self, _create_worker_process):
++        """flush() must still drop busy markers that no longer apply.
++
++        Markers left over from writes that were discarded during flush()
++        (job unaccepted or not in the cache anymore) or that point at dead
++        processes must be removed, otherwise the fair scheduler would
++        permanently sideline those workers after reconnect.
++        """
++        pool = asynpool.AsynPool(processes=2, synack=False, threads=False)
++        pool._state = asynpool.RUN
++        pool.maintain_pool = Mock(name='maintain_pool')
++
++        dead_proc = Mock(name='dead_proc')
++        dead_proc._is_alive.return_value = False
++        dead_proc.inqW_fd = 11
++
++        job_on_dead_proc = Mock(name='job_on_dead_proc')
++        job_on_dead_proc._accepted = True
++        job_on_dead_proc._write_to = dead_proc
++        job_on_dead_proc._scheduled_for = dead_proc
++        job_on_dead_proc._writer.return_value = None
++
++        pool._cache = {8: job_on_dead_proc}
++        # fd 11: accepted job but its process died.
++        # fd 12: marker with no matching job at all (write was discarded).
++        pool._busy_workers = {11, 12}
++        pool.outbound_buffer.clear()
++        pool._active_writers.clear()
++
++        pool.flush()
++
++        assert pool._busy_workers == set()
++
++    @t.skip.if_pypy
++    @patch('billiard.pool.Pool._create_worker_process')
++    def test_schedule_writes_after_flush_avoids_busy_worker(
++            self, _create_worker_process):
++        """A task arriving after reconnect must go to an idle worker.
++
++        Regression test for the half-dead worker scenario: a long task is
++        running on one process when the broker connection is lost.  After
++        flush() + reconnect, the next task received must be scheduled to
++        the idle process instead of being queued behind the long task on
++        the busy process (fair scheduling).
++        """
++        pool = asynpool.AsynPool(processes=2, synack=False, threads=False)
++        pool._state = asynpool.RUN
++        pool.maintain_pool = Mock(name='maintain_pool')
++        hub = self._get_hub()
++
++        busy_proc = Mock(name='busy_proc')
++        busy_proc._is_alive.return_value = True
++        busy_proc.inqW_fd = 10
++        busy_proc.send_job_offset = Mock(name='busy_send', return_value=5)
++
++        idle_proc = Mock(name='idle_proc')
++        idle_proc._is_alive.return_value = True
++        idle_proc.inqW_fd = 11
++        idle_proc.send_job_offset = Mock(name='idle_send', return_value=5)
++
++        long_running_job = Mock(name='long_running_job')
++        long_running_job._accepted = True
++        long_running_job._write_to = busy_proc
++        long_running_job._scheduled_for = busy_proc
++        long_running_job._writer.return_value = None
++
++        pool._cache = {7: long_running_job}
++        pool._busy_workers = {busy_proc.inqW_fd}
++        pool._all_inqueues = {10, 11}
++        pool._fileno_to_inq = {10: busy_proc, 11: idle_proc}
++        pool.outbound_buffer.clear()
++        pool._active_writers.clear()
++
++        # broker connection lost while the long task is still running.
++        pool.flush()
++
++        pool._create_write_handlers(hub)
++
++        # connection is restored and a new task message arrives.
++        new_job = ApplyResult({}, lambda x: True)
++        new_job._payload = [memoryview(b'1234'), memoryview(b''), -1]
++        pool.outbound_buffer.append(new_job)
++
++        # both inqueue fds are writable; the busy one comes up first.
++        hub.consolidate_callback(ready_fds=[10, 11])
++
++        idle_proc.send_job_offset.assert_called()
++        busy_proc.send_job_offset.assert_not_called()
++
+     def test_process_result(self):
+         x = asynpool.ResultHandler(
+             Mock(), Mock(), {}, Mock(),

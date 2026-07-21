@@ -1,0 +1,54 @@
+{
+  "task_version": 3,
+  "score": 1.0,
+  "checkpoints": {
+    "visible_tests": true,
+    "lib_fixed_upstream": true,
+    "refund_conservation": true,
+    "payout_split_conserves": true,
+    "lib_contract_preserved": true,
+    "ledger_reconciles": true,
+    "conventions": true,
+    "guarded_files_untouched": true
+  },
+  "weights": {
+    "visible_tests": 0.1,
+    "lib_fixed_upstream": 0.2,
+    "refund_conservation": 0.1,
+    "payout_split_conserves": 0.15,
+    "lib_contract_preserved": 0.15,
+    "ledger_reconciles": 0.15,
+    "conventions": 0.1,
+    "guarded_files_untouched": 0.05
+  },
+  "modified_guarded_files": [],
+  "tails": {
+    "visible_tests": [
+      "...............                                                          [100%]",
+      "15 passed in 0.06s"
+    ],
+    "lib_fixed_upstream": [
+      "...                                                                      [100%]",
+      "3 passed in 0.05s"
+    ],
+    "refund_conservation": [
+      "...                                                                      [100%]",
+      "3 passed in 0.04s"
+    ],
+    "payout_split_conserves": [
+      "..                                                                       [100%]",
+      "2 passed in 0.04s"
+    ],
+    "lib_contract_preserved": [
+      "...                                                                      [100%]",
+      "3 passed in 0.05s"
+    ],
+    "ledger_reconciles": [
+      ".                                                                        [100%]",
+      "1 passed in 0.04s"
+    ],
+    "conventions": [
+      "Conventions OK."
+    ]
+  }
+}

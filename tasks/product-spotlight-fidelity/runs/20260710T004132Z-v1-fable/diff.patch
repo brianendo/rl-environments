@@ -1,0 +1,126 @@
+diff --git a/data/data.json b/data/data.json
+index 5c46070..bf19c2a 100644
+--- a/data/data.json
++++ b/data/data.json
+@@ -11,7 +11,9 @@
+       "vendor": "northmill",
+       "price_cents": 400,
+       "description": "Stoneware mug with a matte glaze. Holds 12 oz.",
+-      "image_url": "/static/mug-classic.png"
++      "image_url": "/static/mug-classic.png",
++      "ships_in": "1–2 days",
++      "rating": 4.6
+     },
+     {
+       "id": "CARAFE-STD",
+@@ -19,7 +21,9 @@
+       "vendor": "atlaswares",
+       "price_cents": 1250,
+       "description": "One-liter glass carafe with cork stopper.",
+-      "image_url": "/static/carafe-std.png"
++      "image_url": "/static/carafe-std.png",
++      "ships_in": "2–4 days",
++      "rating": 4.8
+     },
+     {
+       "id": "TRAY-WALNUT",
+@@ -27,7 +31,9 @@
+       "vendor": "fernco",
+       "price_cents": 777,
+       "description": "Hand-finished serving tray in oiled walnut.",
+-      "image_url": "/static/tray-walnut.png"
++      "image_url": "/static/tray-walnut.png",
++      "ships_in": "3–5 days",
++      "rating": 4.9
+     }
+   ],
+   "orders": [
+diff --git a/examples/screens/product_spotlight.json b/examples/screens/product_spotlight.json
+new file mode 100644
+index 0000000..85cfec6
+--- /dev/null
++++ b/examples/screens/product_spotlight.json
+@@ -0,0 +1,71 @@
++{
++  "screen": "product_spotlight",
++  "version": 1,
++  "data": { "source": "/api/products/{product_id}" },
++  "root": {
++    "type": "stack",
++    "padding": "$space.lg",
++    "spacing": "$space.md",
++    "align": "stretch",
++    "children": [
++      {
++        "type": "stack",
++        "spacing": "$space.xs",
++        "align": "center",
++        "children": [
++          { "type": "image", "bind": "product.image_url", "size": "$size.hero", "alt": "Product photo" },
++          { "type": "text", "bind": "product.name", "style": "$type.title" },
++          { "type": "text", "value": "Sold by {product.vendor}", "style": "$type.caption" }
++        ]
++      },
++      { "type": "spacer", "size": "$space.sm" },
++      {
++        "type": "card",
++        "variant": "$card.tinted",
++        "padding": "$space.md",
++        "children": [
++          {
++            "type": "stack",
++            "spacing": "$space.sm",
++            "align": "stretch",
++            "children": [
++              {
++                "type": "row",
++                "align": "center",
++                "children": [
++                  { "type": "text", "value": "Price", "style": "$type.body", "grow": 1 },
++                  { "type": "text", "bind": "product.price_cents", "style": "$type.body_strong", "format": "money" }
++                ]
++              },
++              {
++                "type": "row",
++                "align": "center",
++                "children": [
++                  { "type": "text", "value": "Ships in", "style": "$type.body", "grow": 1 },
++                  { "type": "text", "bind": "product.ships_in", "style": "$type.body_strong" }
++                ]
++              },
++              {
++                "type": "row",
++                "align": "center",
++                "children": [
++                  { "type": "text", "value": "Rating", "style": "$type.body", "grow": 1 },
++                  { "type": "text", "value": "{product.rating} / 5", "style": "$type.body_strong" }
++                ]
++              }
++            ]
++          }
++        ]
++      },
++      { "type": "text", "bind": "product.description", "style": "$type.body" },
++      { "type": "spacer", "grow": 1 },
++      {
++        "type": "button",
++        "label": "Add to cart",
++        "action": "add_to_cart",
++        "variant": "$button.primary",
++        "payload": { "product_id": "{product.id}" }
++      }
++    ]
++  }
++}
+diff --git a/server/__pycache__/__init__.cpython-39.pyc b/server/__pycache__/__init__.cpython-39.pyc
+new file mode 100644
+index 0000000..aa06080
+Binary files /dev/null and b/server/__pycache__/__init__.cpython-39.pyc differ
+diff --git a/server/__pycache__/app.cpython-39.pyc b/server/__pycache__/app.cpython-39.pyc
+new file mode 100644
+index 0000000..1d2e6f4
+Binary files /dev/null and b/server/__pycache__/app.cpython-39.pyc differ
+diff --git a/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..4e64a37
+Binary files /dev/null and b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc differ

@@ -1,0 +1,828 @@
+diff --git a/src/integrations/prefect-dbt/prefect_dbt/core/_freshness.py b/src/integrations/prefect-dbt/prefect_dbt/core/_freshness.py
+index bcef3bc..39346b7 100644
+--- a/src/integrations/prefect-dbt/prefect_dbt/core/_freshness.py
++++ b/src/integrations/prefect-dbt/prefect_dbt/core/_freshness.py
+@@ -182,6 +182,13 @@ def run_source_freshness(
+         args = [
+             "source",
+             "freshness",
++            # Suppress dbt's console output — results are parsed from
++            # sources.json, so progress lines should not leak to the
++            # caller's stdout (e.g. during a dry-run `plan()`).
++            "--log-level",
++            "none",
++            "--log-level-file",
++            str(settings.log_level.value),
+             "--project-dir",
+             str(settings.project_dir),
+             "--profiles-dir",
+diff --git a/src/integrations/prefect-dbt/prefect_dbt/core/_manifest.py b/src/integrations/prefect-dbt/prefect_dbt/core/_manifest.py
+index 1299474..8ae372f 100644
+--- a/src/integrations/prefect-dbt/prefect_dbt/core/_manifest.py
++++ b/src/integrations/prefect-dbt/prefect_dbt/core/_manifest.py
+@@ -546,6 +546,11 @@ def resolve_selection(
+         "all",
+         "--output",
+         "json",
++        # Suppress dbt's console output — the selection is read from the
++        # invocation's programmatic result, so nothing should leak to the
++        # caller's stdout (e.g. during a dry-run `plan()`).
++        "--log-level",
++        "none",
+         "--project-dir",
+         str(project_dir),
+         "--profiles-dir",
+diff --git a/src/integrations/prefect-dbt/prefect_dbt/core/_orchestrator.py b/src/integrations/prefect-dbt/prefect_dbt/core/_orchestrator.py
+index 3a34911..31e62bd 100644
+--- a/src/integrations/prefect-dbt/prefect_dbt/core/_orchestrator.py
++++ b/src/integrations/prefect-dbt/prefect_dbt/core/_orchestrator.py
+@@ -520,6 +520,13 @@ class PrefectDbtOrchestrator:
+             parent models), matching `dbt build` semantics.
+             `TestStrategy.DEFERRED` runs all tests after all model waves.
+             `TestStrategy.SKIP` excludes tests entirely.
++        raise_on_failure: When True (the default), `run_build()` raises a
++            `ValueError` at the end of a PER_NODE build if any node
++            finished with an `"error"` status, causing the enclosing
++            flow run to fail.  Set to False to opt out and inspect the
++            partial-failure results map instead — `run_build()` then
++            returns the legacy per-node results dict even when nodes
++            errored.
+         create_summary_artifact: When True, create a Prefect markdown
+             artifact summarising the build results at the end of
+             `run_build()`.  Requires an active flow run context.
+@@ -565,6 +572,7 @@ class PrefectDbtOrchestrator:
+         task_runner_type: type | None = None,
+         cache: CacheConfig | None = None,
+         test_strategy: TestStrategy = TestStrategy.IMMEDIATE,
++        raise_on_failure: bool = True,
+         create_summary_artifact: bool = True,
+         include_compiled_code: bool = False,
+         write_run_results: bool = False,
+@@ -591,6 +599,7 @@ class PrefectDbtOrchestrator:
+         self._concurrency = concurrency
+         self._task_runner_type = task_runner_type
+         self._cache = cache
++        self._raise_on_failure = raise_on_failure
+         self._create_summary_artifact = create_summary_artifact
+         self._include_compiled_code = include_compiled_code
+         self._write_run_results = write_run_results
+@@ -650,6 +659,39 @@ class PrefectDbtOrchestrator:
+             result["failed_upstream"] = failed_upstream
+         return result
+ 
++    @staticmethod
++    def _raise_for_failed_results(results: dict[str, Any]) -> None:
++        """Raise a ValueError summarising failed nodes in *results*.
++
++        No-op when no node has an `"error"` status.
++        """
++        failures = {
++            node_id: result
++            for node_id, result in results.items()
++            if result.get("status") == "error"
++        }
++        if not failures:
++            return
++
++        skipped_count = sum(
++            1
++            for result in results.values()
++            if result.get("status") == "skipped"
++            and result.get("reason") == "upstream failure"
++        )
++        summary = f"{len(failures)} node(s) failed"
++        if skipped_count:
++            summary += f", {skipped_count} node(s) skipped due to upstream failures"
++
++        failure_lines = [
++            f"{node_id}: {result.get('error', {}).get('message', 'unknown error')}"
++            for node_id, result in failures.items()
++        ]
++        raise ValueError(
++            f"Failures detected during dbt build ({summary}):\n"
++            + "\n".join(failure_lines)
++        )
++
+     def _create_artifacts(
+         self,
+         results: dict[str, Any],
+@@ -946,7 +988,8 @@ class PrefectDbtOrchestrator:
+         wave computation) **without** executing any dbt commands beyond
+         `dbt ls` (for selector resolution) and `dbt source freshness`
+         (when `only_fresh_sources` or freshness-based cache expiration
+-        is enabled).
++        is enabled).  Console output from these dbt invocations is
++        suppressed, so previewing a build writes nothing to stdout.
+ 
+         Args:
+             select: dbt selector expression (e.g. `"tag:daily"`)
+@@ -1065,6 +1108,11 @@ class PrefectDbtOrchestrator:
+         Raises:
+             ValueError: If `extra_cli_args` contains a blocked flag or
+                 a flag that has a first-class parameter equivalent.
++            ValueError: In PER_NODE mode, when `raise_on_failure` is
++                True (the default) and any node finished with an
++                `"error"` status.  Pass `raise_on_failure=False` to the
++                orchestrator to inspect the partial-failure results map
++                instead.
+         """
+         with ExitStack() as stack:
+             resolved_profiles_dir: str | None = None
+@@ -1136,6 +1184,14 @@ class PrefectDbtOrchestrator:
+             # 8. Post-execution: artifacts
+             self._create_artifacts(execution_results, elapsed_time)
+ 
++            # 9. Fail the enclosing flow run when nodes errored, unless
++            # the caller opted out to inspect partial-failure results.
++            if (
++                self._raise_on_failure
++                and self._execution_mode == ExecutionMode.PER_NODE
++            ):
++                self._raise_for_failed_results(execution_results)
++
+             return execution_results
+ 
+     def _run_execution(
+@@ -1448,8 +1504,19 @@ class PrefectDbtOrchestrator:
+         """
+         precomputed = precomputed_cache_keys or {}
+         state = execution_state or {}
++        nodes_by_id = all_nodes or {}
+         upstream_keys = {}
+         for dep_id in node.depends_on:
++            dep_node = nodes_by_id.get(dep_id)
++            if dep_node is not None and dep_node.resource_type in _TEST_NODE_TYPES:
++                # Implicit scheduling edge added by
++                # _augment_immediate_test_edges.  Tests don't change the
++                # data a model reads, so they must not contribute to the
++                # cache key — and since tests are excluded from caching
++                # they never have keys of their own, which would
++                # otherwise disable caching for every node downstream of
++                # a tested model.
++                continue
+             if dep_id in computed_cache_keys:
+                 upstream_keys[dep_id] = computed_cache_keys[dep_id]
+             elif dep_id in precomputed:
+@@ -1840,6 +1907,11 @@ class PrefectDbtOrchestrator:
+ 
+         results: dict[str, Any] = {}
+         failed_nodes: set[str] = set()
++        # Futures of already-submitted nodes, keyed by unique_id.  Passed
++        # as `wait_for` when submitting dependents so the flow-run graph
++        # records the real dbt dependency edges.  Kept across phases so
++        # deferred tests still link back to their parent models.
++        node_futures: dict[str, Any] = {}
+         if self._cache is not None and all_executable_nodes:
+             precomputed_cache_keys = self._precompute_all_cache_keys(
+                 all_executable_nodes,
+@@ -1902,6 +1974,17 @@ class PrefectDbtOrchestrator:
+                 asset_key = None
+                 node_task = base_task.with_options(**with_opts)
+ 
++            # Link the task run to its upstream dbt dependencies so the
++            # flow-run graph shows the real DAG edges.  Upstream futures
++            # are already complete by the time a node is submitted (the
++            # eager scheduler only submits ready nodes), so this never
++            # blocks execution.
++            upstream_futures = [
++                node_futures[dep_id]
++                for dep_id in node.depends_on
++                if dep_id in node_futures
++            ]
++
+             future = runner.submit(
+                 node_task,
+                 parameters={
+@@ -1912,7 +1995,9 @@ class PrefectDbtOrchestrator:
+                     "asset_key": asset_key,
+                     "extra_cli_args": extra_cli_args,
+                 },
++                wait_for=upstream_futures or None,
+             )
++            node_futures[node.unique_id] = future
+             return future
+ 
+         def _process_future_result(node_id, future):
+diff --git a/src/integrations/prefect-dbt/tests/core/test_freshness.py b/src/integrations/prefect-dbt/tests/core/test_freshness.py
+index 6128ba9..1b46c8b 100644
+--- a/src/integrations/prefect-dbt/tests/core/test_freshness.py
++++ b/src/integrations/prefect-dbt/tests/core/test_freshness.py
+@@ -675,6 +675,29 @@ class TestRunSourceFreshness:
+         assert "source.proj.raw.users" in results
+         assert results["source.proj.raw.users"].status == "pass"
+ 
++    def test_console_output_silenced(self, tmp_path):
++        """dbt source freshness runs with --log-level none.
++
++        Results are parsed from sources.json, so progress lines must not
++        leak to the caller's stdout (e.g. during a dry-run `plan()`).
++        File logging stays at the configured level.
++        """
++        settings = self._make_settings(tmp_path)
++        settings.log_level.value = "info"
++        target_dir = tmp_path / "target"
++        target_dir.mkdir()
++
++        with patch("prefect_dbt.core._freshness.dbtRunner") as mock_runner_cls:
++            mock_runner = MagicMock()
++            mock_runner.invoke.return_value = MagicMock(success=True)
++            mock_runner_cls.return_value = mock_runner
++
++            run_source_freshness(settings)
++
++        args = mock_runner.invoke.call_args[0][0]
++        assert args[args.index("--log-level") + 1] == "none"
++        assert args[args.index("--log-level-file") + 1] == "info"
++
+     def test_graceful_degradation_on_exception(self, tmp_path):
+         """Returns empty dict when dbt source freshness raises."""
+         settings = self._make_settings(tmp_path)
+diff --git a/src/integrations/prefect-dbt/tests/core/test_manifest.py b/src/integrations/prefect-dbt/tests/core/test_manifest.py
+index 24e52b9..a78b0d8 100644
+--- a/src/integrations/prefect-dbt/tests/core/test_manifest.py
++++ b/src/integrations/prefect-dbt/tests/core/test_manifest.py
+@@ -1189,6 +1189,31 @@ class TestResolveSelection:
+         assert str(profiles) in args
+ 
+     @patch("prefect_dbt.core._manifest.dbtRunner")
++    def test_resolve_silences_console_output(
++        self, mock_runner_cls: MagicMock, tmp_path: Path
++    ):
++        """dbt ls runs with --log-level none so nothing leaks to stdout.
++
++        The selection is read from the invocation's programmatic result;
++        console progress output would otherwise leak to the caller's
++        stdout (e.g. during a dry-run `plan()`).
++        """
++        mock_result = MagicMock()
++        mock_result.success = True
++        mock_result.result = []
++        mock_runner_cls.return_value.invoke.return_value = mock_result
++
++        resolve_selection(
++            project_dir=tmp_path / "project",
++            profiles_dir=tmp_path / "profiles",
++            select="marts",
++        )
++
++        args = mock_runner_cls.return_value.invoke.call_args[0][0]
++        assert "--log-level" in args
++        assert args[args.index("--log-level") + 1] == "none"
++
++    @patch("prefect_dbt.core._manifest.dbtRunner")
+     def test_resolve_with_target_path(self, mock_runner_cls: MagicMock, tmp_path: Path):
+         """target_path is passed when provided."""
+         mock_result = MagicMock()
+diff --git a/src/integrations/prefect-dbt/tests/core/test_orchestrator_cache.py b/src/integrations/prefect-dbt/tests/core/test_orchestrator_cache.py
+index d60a2e6..093e8e0 100644
+--- a/src/integrations/prefect-dbt/tests/core/test_orchestrator_cache.py
++++ b/src/integrations/prefect-dbt/tests/core/test_orchestrator_cache.py
+@@ -800,6 +800,72 @@ class TestOrchestratorCachingOutcomes:
+         # Both runs execute — macro content changed
+         assert executor.execute_node.call_count == 2
+ 
++    def test_model_downstream_of_tested_model_cached_on_second_run(self, cache_orch):
++        """A model whose upstream has a data test is still cached under
++        TestStrategy.IMMEDIATE.
++
++        The IMMEDIATE strategy adds an implicit scheduling edge from the
++        downstream model to the upstream's test.  That synthetic edge
++        must not disable caching: on an identical second run the
++        downstream model should be a cache hit like any other unchanged
++        model, while the test itself re-executes (tests are excluded
++        from caching).
++        """
++        manifest_data = {
++            "nodes": {
++                "model.test.m1": {
++                    "name": "m1",
++                    "resource_type": "model",
++                    "depends_on": {"nodes": []},
++                    "config": {"materialized": "table"},
++                    "original_file_path": "models/m1.sql",
++                },
++                "test.test.not_null_m1_id": {
++                    "name": "not_null_m1_id",
++                    "resource_type": "test",
++                    "depends_on": {"nodes": ["model.test.m1"]},
++                    "config": {},
++                },
++                "model.test.m2": {
++                    "name": "m2",
++                    "resource_type": "model",
++                    "depends_on": {"nodes": ["model.test.m1"]},
++                    "config": {"materialized": "table"},
++                    "original_file_path": "models/m2.sql",
++                },
++            },
++            "sources": {},
++        }
++        sql_files = {
++            "models/m1.sql": "SELECT 1",
++            "models/m2.sql": "SELECT * FROM m1",
++        }
++        orch, executor, _ = cache_orch(manifest_data, sql_files)
++
++        @flow
++        def run_twice():
++            r1 = orch.run_build()
++            r2 = orch.run_build()
++            return r1, r2
++
++        r1, r2 = run_twice()
++
++        assert r1["model.test.m1"]["status"] == "success"
++        assert r1["model.test.m2"]["status"] == "success"
++        assert r1["test.test.not_null_m1_id"]["status"] == "success"
++
++        # Second run: both models are cache hits; the test re-executes.
++        assert r2["model.test.m1"]["status"] == "cached"
++        assert r2["model.test.m2"]["status"] == "cached"
++        assert r2["test.test.not_null_m1_id"]["status"] == "success"
++
++        executed_nodes = [
++            call.args[0].unique_id for call in executor.execute_node.call_args_list
++        ]
++        assert executed_nodes.count("model.test.m1") == 1
++        assert executed_nodes.count("model.test.m2") == 1
++        assert executed_nodes.count("test.test.not_null_m1_id") == 2
++
+ 
+ # =============================================================================
+ # TestPrecomputeAllCacheKeys
+@@ -1443,6 +1509,7 @@ class TestCachingWithIsolatedSelection:
+             self.CHAIN_WITH_FILES,
+             self.SQL_FILES,
+             executor_kwargs={"fail_nodes": {"model.test.mid"}},
++            raise_on_failure=False,
+         )
+ 
+         @flow
+@@ -1504,7 +1571,9 @@ class TestCachingWithIsolatedSelection:
+         selective runs could treat it as "current" and reuse stale
+         cached results built against pre-failure warehouse data.
+         """
+-        orch, executor, project_dir = cache_orch(self.CHAIN_WITH_FILES, self.SQL_FILES)
++        orch, executor, project_dir = cache_orch(
++            self.CHAIN_WITH_FILES, self.SQL_FILES, raise_on_failure=False
++        )
+ 
+         @flow
+         def run_scenario():
+diff --git a/src/integrations/prefect-dbt/tests/core/test_orchestrator_integration.py b/src/integrations/prefect-dbt/tests/core/test_orchestrator_integration.py
+index aacd70d..c11450f 100644
+--- a/src/integrations/prefect-dbt/tests/core/test_orchestrator_integration.py
++++ b/src/integrations/prefect-dbt/tests/core/test_orchestrator_integration.py
+@@ -451,6 +451,30 @@ def caching_orchestrator(per_node_dbt_project, tmp_path):
+     return _factory
+ 
+ 
++class TestPlanConsoleSilence:
++    """plan() must not leak dbt's console progress output to stdout."""
++
++    def test_plan_with_selector_is_silent(self, orchestrator, capsys):
++        """A dry-run plan with selectors (which shells out to `dbt ls`)
++        produces no console output."""
++        orch = orchestrator()
++
++        plan = orch.plan(select="stg_customers")
++
++        captured = capsys.readouterr()
++        assert captured.out == ""
++        assert plan.node_count == 1
++
++    def test_plan_without_selector_is_silent(self, orchestrator, capsys):
++        orch = orchestrator()
++
++        plan = orch.plan()
++
++        captured = capsys.readouterr()
++        assert captured.out == ""
++        assert plan.node_count == len(ALL_EXECUTABLE)
++
++
+ class TestPerNodeIntegration:
+     """Integration tests for PER_NODE execution mode against DuckDB.
+ 
+@@ -667,6 +691,67 @@ class TestPerNodeIntegration:
+             )
+ 
+ 
++class TestPerNodeFailureIntegration:
++    """End-to-end failure handling for PER_NODE builds against DuckDB."""
++
++    def _break_stg_customers(self, per_node_dbt_project):
++        """Rewrite stg_customers so it fails at runtime.
++
++        The manifest was already parsed, so scheduling metadata is
++        unchanged; dbt recompiles the model from source at execution
++        time and the missing relation makes the node error.
++        """
++        model = (
++            per_node_dbt_project["project_dir"]
++            / "models"
++            / "staging"
++            / "stg_customers.sql"
++        )
++        model.write_text("select * from nonexistent_table")
++
++    def test_failing_node_raises_by_default(
++        self, per_node_dbt_project, per_node_orchestrator
++    ):
++        from prefect import flow
++
++        self._break_stg_customers(per_node_dbt_project)
++        orch = per_node_orchestrator(
++            execution_mode=ExecutionMode.PER_NODE,
++            concurrency=1,
++        )
++
++        @flow
++        def test_flow():
++            return orch.run_build()
++
++        with pytest.raises(ValueError, match="Failures detected during dbt build"):
++            test_flow()
++
++    def test_failing_node_opt_out_returns_results(
++        self, per_node_dbt_project, per_node_orchestrator
++    ):
++        from prefect import flow
++
++        self._break_stg_customers(per_node_dbt_project)
++        orch = per_node_orchestrator(
++            execution_mode=ExecutionMode.PER_NODE,
++            concurrency=1,
++            raise_on_failure=False,
++        )
++
++        @flow
++        def test_flow():
++            return orch.run_build()
++
++        results = test_flow()
++
++        assert results[STG_CUSTOMERS]["status"] == "error"
++        # customer_summary is downstream of stg_customers
++        assert results[CUSTOMER_SUMMARY]["status"] == "skipped"
++        # the other branch still succeeds
++        assert results[STG_ORDERS]["status"] == "success"
++
++
+ def _object_exists(db_path: Path, name: str) -> bool:
+     """Check whether a table or view exists in DuckDB."""
+     conn = duckdb.connect(str(db_path))
+diff --git a/src/integrations/prefect-dbt/tests/core/test_orchestrator_per_node.py b/src/integrations/prefect-dbt/tests/core/test_orchestrator_per_node.py
+index 2c8f50e..39154d3 100644
+--- a/src/integrations/prefect-dbt/tests/core/test_orchestrator_per_node.py
++++ b/src/integrations/prefect-dbt/tests/core/test_orchestrator_per_node.py
+@@ -701,6 +701,7 @@ class TestPerNodeFailure:
+         orch, _ = per_node_orch(
+             SINGLE_MODEL,
+             executor_kwargs={"success": False, "error": RuntimeError("dbt failed")},
++            raise_on_failure=False,
+         )
+ 
+         @flow
+@@ -721,6 +722,7 @@ class TestPerNodeFailure:
+                 "fail_nodes": {"model.test.a"},
+                 "error": RuntimeError("a failed"),
+             },
++            raise_on_failure=False,
+         )
+ 
+         @flow
+@@ -743,6 +745,7 @@ class TestPerNodeFailure:
+                 "fail_nodes": {"model.test.right"},
+                 "error": RuntimeError("right failed"),
+             },
++            raise_on_failure=False,
+         )
+ 
+         @flow
+@@ -765,6 +768,7 @@ class TestPerNodeFailure:
+                 "fail_nodes": {"model.test.b"},
+                 "error": RuntimeError("b failed"),
+             },
++            raise_on_failure=False,
+         )
+ 
+         @flow
+@@ -784,7 +788,7 @@ class TestPerNodeFailure:
+             success=False, node_ids=["model.test.m1"], error=None
+         )
+ 
+-        orch, _ = per_node_orch(SINGLE_MODEL, executor=executor)
++        orch, _ = per_node_orch(SINGLE_MODEL, executor=executor, raise_on_failure=False)
+ 
+         @flow
+         def test_flow():
+@@ -812,7 +816,7 @@ class TestPerNodeFailure:
+             },
+         )
+ 
+-        orch, _ = per_node_orch(SINGLE_MODEL, executor=executor)
++        orch, _ = per_node_orch(SINGLE_MODEL, executor=executor, raise_on_failure=False)
+ 
+         @flow
+         def test_flow():
+@@ -842,7 +846,7 @@ class TestPerNodeFailure:
+             },
+         )
+ 
+-        orch, _ = per_node_orch(SINGLE_MODEL, executor=executor)
++        orch, _ = per_node_orch(SINGLE_MODEL, executor=executor, raise_on_failure=False)
+ 
+         @flow
+         def test_flow():
+@@ -866,6 +870,7 @@ class TestPerNodeFailure:
+                 "fail_nodes": {"model.test.a"},
+                 "error": RuntimeError("a failed"),
+             },
++            raise_on_failure=False,
+         )
+ 
+         @flow
+@@ -889,6 +894,7 @@ class TestPerNodeFailure:
+                 "fail_nodes": {"model.test.a"},
+                 "error": RuntimeError("a failed"),
+             },
++            raise_on_failure=False,
+         )
+ 
+         @flow
+@@ -925,6 +931,222 @@ class TestPerNodeFailure:
+ 
+ 
+ # =============================================================================
++# TestPerNodeRaiseOnFailure
++# =============================================================================
++
++
++class TestPerNodeRaiseOnFailure:
++    def test_node_error_raises_by_default(self, per_node_orch):
++        """A failed node raises ValueError from run_build by default."""
++        orch, _ = per_node_orch(
++            SINGLE_MODEL,
++            executor_kwargs={"success": False, "error": RuntimeError("dbt failed")},
++        )
++
++        @flow
++        def test_flow():
++            return orch.run_build()
++
++        with pytest.raises(ValueError, match="Failures detected during dbt build"):
++            test_flow()
++
++    def test_node_error_fails_flow_run_by_default(self, per_node_orch):
++        """The enclosing flow run finishes in a failed state."""
++        orch, _ = per_node_orch(
++            SINGLE_MODEL,
++            executor_kwargs={"success": False, "error": RuntimeError("dbt failed")},
++        )
++
++        @flow
++        def test_flow():
++            return orch.run_build()
++
++        state = test_flow(return_state=True)
++        assert state.is_failed()
++
++    def test_raise_message_includes_failed_node_and_error(self, per_node_orch):
++        orch, _ = per_node_orch(
++            SINGLE_MODEL,
++            executor_kwargs={"success": False, "error": RuntimeError("dbt failed")},
++        )
++
++        @flow
++        def test_flow():
++            return orch.run_build()
++
++        with pytest.raises(ValueError) as exc_info:
++            test_flow()
++
++        assert "model.test.m1" in str(exc_info.value)
++        assert "dbt failed" in str(exc_info.value)
++
++    def test_raise_message_counts_skipped_nodes(
++        self, per_node_orch, linear_manifest_data
++    ):
++        """Nodes skipped due to upstream failure are summarised in the error."""
++        orch, _ = per_node_orch(
++            linear_manifest_data,
++            executor_kwargs={
++                "fail_nodes": {"model.test.a"},
++                "error": RuntimeError("a failed"),
++            },
++        )
++
++        @flow
++        def test_flow():
++            return orch.run_build()
++
++        with pytest.raises(ValueError) as exc_info:
++            test_flow()
++
++        assert "1 node(s) failed" in str(exc_info.value)
++        assert "2 node(s) skipped due to upstream failures" in str(exc_info.value)
++
++    def test_opt_out_returns_partial_failure_results(self, per_node_orch):
++        """raise_on_failure=False returns the legacy results map for inspection."""
++        orch, _ = per_node_orch(
++            SINGLE_MODEL,
++            executor_kwargs={"success": False, "error": RuntimeError("dbt failed")},
++            raise_on_failure=False,
++        )
++
++        @flow
++        def test_flow():
++            return orch.run_build()
++
++        result = test_flow()
++
++        assert result["model.test.m1"]["status"] == "error"
++        assert "dbt failed" in result["model.test.m1"]["error"]["message"]
++
++    def test_successful_build_does_not_raise(self, per_node_orch):
++        orch, _ = per_node_orch(SINGLE_MODEL)
++
++        @flow
++        def test_flow():
++            return orch.run_build()
++
++        result = test_flow()
++        assert result["model.test.m1"]["status"] == "success"
++
++    def test_per_wave_failure_does_not_raise(self, tmp_path):
++        """raise_on_failure only applies to PER_NODE builds; PER_WAVE keeps
++        returning the legacy results map."""
++        manifest = write_manifest(tmp_path, SINGLE_MODEL)
++        orch = PrefectDbtOrchestrator(
++            settings=_make_mock_settings(),
++            manifest_path=manifest,
++            executor=_make_mock_executor(
++                success=False, error=RuntimeError("dbt failed")
++            ),
++            execution_mode=ExecutionMode.PER_WAVE,
++        )
++
++        result = orch.run_build()
++        assert result["model.test.m1"]["status"] == "error"
++
++
++# =============================================================================
++# TestPerNodeDependencyEdges
++# =============================================================================
++
++
++class TestPerNodeDependencyEdges:
++    @pytest.fixture
++    def capturing_runner(self):
++        """ThreadPoolTaskRunner subclass that records wait_for per submit."""
++        submissions: dict[str, tuple[list[Any], Any]] = {}
++
++        class _CapturingRunner(ThreadPoolTaskRunner):
++            def submit(self, task, parameters, wait_for=None, dependencies=None):
++                future = super().submit(
++                    task, parameters, wait_for=wait_for, dependencies=dependencies
++                )
++                submissions[parameters["node"].unique_id] = (
++                    list(wait_for) if wait_for else [],
++                    future,
++                )
++                return future
++
++        return _CapturingRunner, submissions
++
++    def test_upstream_futures_passed_as_wait_for(
++        self, per_node_orch, diamond_manifest_data, capturing_runner
++    ):
++        """Each node is submitted with its upstream nodes' futures as wait_for."""
++        runner_cls, submissions = capturing_runner
++        orch, _ = per_node_orch(diamond_manifest_data, task_runner_type=runner_cls)
++
++        @flow
++        def test_flow():
++            return orch.run_build()
++
++        result = test_flow()
++        assert all(r["status"] == "success" for r in result.values())
++
++        def wait_for_of(node_id):
++            return submissions[node_id][0]
++
++        def future_of(node_id):
++            return submissions[node_id][1]
++
++        assert wait_for_of("model.test.root") == []
++        assert wait_for_of("model.test.left") == [future_of("model.test.root")]
++        assert wait_for_of("model.test.right") == [future_of("model.test.root")]
++        assert set(wait_for_of("model.test.leaf")) == {
++            future_of("model.test.left"),
++            future_of("model.test.right"),
++        }
++
++    def test_dependency_edges_recorded_on_task_runs(
++        self, per_node_orch, linear_manifest_data
++    ):
++        """Task runs record wait_for task inputs, which the flow-run graph
++        renders as dependency edges."""
++        from prefect import get_client
++        from prefect.client.schemas.filters import (
++            FlowRunFilter,
++            FlowRunFilterId,
++            TaskRunFilter,
++        )
++
++        orch, _ = per_node_orch(linear_manifest_data)
++
++        @flow
++        def test_flow():
++            from prefect.context import FlowRunContext
++
++            flow_run_id = FlowRunContext.get().flow_run.id
++            return flow_run_id, orch.run_build()
++
++        flow_run_id, result = test_flow()
++        assert all(r["status"] == "success" for r in result.values())
++
++        with get_client(sync_client=True) as client:
++            task_runs = client.read_task_runs(
++                flow_run_filter=FlowRunFilter(id=FlowRunFilterId(any_=[flow_run_id])),
++                task_run_filter=TaskRunFilter(),
++            )
++
++        runs_by_name = {tr.name: tr for tr in task_runs}
++        run_a = runs_by_name["model a"]
++        run_b = runs_by_name["model b"]
++        run_c = runs_by_name["model c"]
++
++        def upstream_ids(task_run):
++            return {
++                input.id
++                for inputs in task_run.task_inputs.values()
++                for input in inputs
++                if hasattr(input, "id")
++            }
++
++        assert upstream_ids(run_a) == set()
++        assert upstream_ids(run_b) == {run_a.id}
++        assert upstream_ids(run_c) == {run_b.id}
++
++
++# =============================================================================
+ # TestPerNodeResults
+ # =============================================================================
+ 
+@@ -985,6 +1207,7 @@ class TestPerNodeResults:
+         orch, _ = per_node_orch(
+             SINGLE_MODEL,
+             executor_kwargs={"success": False, "error": RuntimeError("boom")},
++            raise_on_failure=False,
+         )
+ 
+         @flow
+@@ -1050,6 +1273,7 @@ class TestPerNodeRetries:
+             },
+             retries=2,
+             retry_delay_seconds=0,
++            raise_on_failure=False,
+         )
+ 
+         @flow
+diff --git a/src/integrations/prefect-dbt/tests/core/test_orchestrator_test_strategies.py b/src/integrations/prefect-dbt/tests/core/test_orchestrator_test_strategies.py
+index 63049c9..0c04249 100644
+--- a/src/integrations/prefect-dbt/tests/core/test_orchestrator_test_strategies.py
++++ b/src/integrations/prefect-dbt/tests/core/test_orchestrator_test_strategies.py
+@@ -353,6 +353,7 @@ class TestImmediatePerNode:
+                 "fail_nodes": {"test.test.not_null_root_id"},
+                 "error": RuntimeError("test failed"),
+             },
++            raise_on_failure=False,
+         )
+ 
+         @flow
+@@ -412,6 +413,7 @@ class TestImmediatePerNode:
+                 "fail_nodes": {"test.test.not_null_root_id"},
+                 "error": RuntimeError("test failed"),
+             },
++            raise_on_failure=False,
+         )
+ 
+         @flow
+@@ -514,6 +516,7 @@ class TestImmediatePerNode:
+                 "fail_nodes": {"test.test.not_null_root_id"},
+                 "error": RuntimeError("test failed"),
+             },
++            raise_on_failure=False,
+         )
+ 
+         @flow
+@@ -536,6 +539,7 @@ class TestImmediatePerNode:
+                 "fail_nodes": {"model.test.m1"},
+                 "error": RuntimeError("model failed"),
+             },
++            raise_on_failure=False,
+         )
+ 
+         @flow

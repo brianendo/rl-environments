@@ -1,0 +1,953 @@
+[
+ {
+  "id": "ORD-4011",
+  "status": "fulfilled",
+  "charged_at": "2026-04-01",
+  "discount_cents": 97,
+  "items": [
+   {
+    "sku": "TRAY-WALNUT",
+    "vendor": "northmill",
+    "price_cents": 1450,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "COASTER-ELM",
+    "vendor": "atlaswares",
+    "price_cents": 250,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-4001",
+  "status": "fulfilled",
+  "charged_at": "2026-04-03",
+  "discount_cents": 200,
+  "items": [
+   {
+    "sku": "MUG-CLASSIC",
+    "vendor": "northmill",
+    "price_cents": 400,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "MUG-DINER",
+    "vendor": "atlaswares",
+    "price_cents": 400,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "MUG-CAMP",
+    "vendor": "fernco",
+    "price_cents": 400,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-4013",
+  "status": "cancelled",
+  "charged_at": "2026-04-03",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "CANDLE-3OZ",
+    "vendor": "brightloom",
+    "price_cents": 549,
+    "qty": 1,
+    "shipped": false
+   }
+  ]
+ },
+ {
+  "id": "ORD-4002",
+  "status": "fulfilled",
+  "charged_at": "2026-04-05",
+  "discount_cents": 150,
+  "items": [
+   {
+    "sku": "CARAFE-GLASS",
+    "vendor": "atlaswares",
+    "price_cents": 1899,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "COASTER-OAK",
+    "vendor": "northmill",
+    "price_cents": 250,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-4010",
+  "status": "fulfilled",
+  "charged_at": "2026-04-07",
+  "discount_cents": 50,
+  "items": [
+   {
+    "sku": "MATCH-BOX",
+    "vendor": "brightloom",
+    "price_cents": 301,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-4012",
+  "status": "cancelled",
+  "charged_at": "2026-04-07",
+  "discount_cents": 150,
+  "items": [
+   {
+    "sku": "COASTER-ELM",
+    "vendor": "atlaswares",
+    "price_cents": 250,
+    "qty": 1,
+    "shipped": false
+   },
+   {
+    "sku": "BOWL-GRANITE",
+    "vendor": "quarryfield",
+    "price_cents": 3499,
+    "qty": 2,
+    "shipped": false
+   }
+  ]
+ },
+ {
+  "id": "ORD-4003",
+  "status": "cancelled",
+  "charged_at": "2026-04-09",
+  "discount_cents": 200,
+  "items": [
+   {
+    "sku": "MUG-CLASSIC",
+    "vendor": "northmill",
+    "price_cents": 400,
+    "qty": 1,
+    "shipped": false
+   },
+   {
+    "sku": "MUG-DINER",
+    "vendor": "atlaswares",
+    "price_cents": 400,
+    "qty": 1,
+    "shipped": false
+   },
+   {
+    "sku": "MUG-CAMP",
+    "vendor": "fernco",
+    "price_cents": 400,
+    "qty": 1,
+    "shipped": false
+   }
+  ]
+ },
+ {
+  "id": "ORD-4004",
+  "status": "fulfilled",
+  "charged_at": "2026-04-11",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "BOARD-SLATE",
+    "vendor": "quarryfield",
+    "price_cents": 2201,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-4005",
+  "status": "fulfilled",
+  "charged_at": "2026-04-12",
+  "discount_cents": 50,
+  "items": [
+   {
+    "sku": "MUG-DINER",
+    "vendor": "atlaswares",
+    "price_cents": 400,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "PEBBLE-SET",
+    "vendor": "quarryfield",
+    "price_cents": 699,
+    "qty": 2,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-4009",
+  "status": "cancelled",
+  "charged_at": "2026-04-12",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "CANDLE-3OZ",
+    "vendor": "brightloom",
+    "price_cents": 549,
+    "qty": 2,
+    "shipped": false
+   },
+   {
+    "sku": "PLANTER-4IN",
+    "vendor": "fernco",
+    "price_cents": 799,
+    "qty": 1,
+    "shipped": false
+   }
+  ]
+ },
+ {
+  "id": "ORD-4017",
+  "status": "fulfilled",
+  "charged_at": "2026-04-13",
+  "discount_cents": 199,
+  "items": [
+   {
+    "sku": "MUG-CAMP",
+    "vendor": "fernco",
+    "price_cents": 400,
+    "qty": 2,
+    "shipped": true
+   },
+   {
+    "sku": "CANDLE-3OZ",
+    "vendor": "brightloom",
+    "price_cents": 549,
+    "qty": 2,
+    "shipped": true
+   },
+   {
+    "sku": "COASTER-OAK",
+    "vendor": "northmill",
+    "price_cents": 250,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-4007",
+  "status": "fulfilled",
+  "charged_at": "2026-04-17",
+  "discount_cents": 50,
+  "items": [
+   {
+    "sku": "CANDLE-8OZ",
+    "vendor": "brightloom",
+    "price_cents": 1199,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-4008",
+  "status": "fulfilled",
+  "charged_at": "2026-04-18",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "CARAFE-GLASS",
+    "vendor": "atlaswares",
+    "price_cents": 1899,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-4014",
+  "status": "fulfilled",
+  "charged_at": "2026-04-18",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "CANDLE-8OZ",
+    "vendor": "brightloom",
+    "price_cents": 1199,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-4015",
+  "status": "fulfilled",
+  "charged_at": "2026-04-18",
+  "discount_cents": 97,
+  "items": [
+   {
+    "sku": "BOWL-GRANITE",
+    "vendor": "quarryfield",
+    "price_cents": 3499,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-4006",
+  "status": "fulfilled",
+  "charged_at": "2026-04-20",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "COASTER-OAK",
+    "vendor": "northmill",
+    "price_cents": 250,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-4016",
+  "status": "fulfilled",
+  "charged_at": "2026-04-22",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "BOWL-GRANITE",
+    "vendor": "quarryfield",
+    "price_cents": 3499,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "PLANTER-8IN",
+    "vendor": "fernco",
+    "price_cents": 1601,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "MATCH-BOX",
+    "vendor": "brightloom",
+    "price_cents": 301,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-5007",
+  "status": "fulfilled",
+  "charged_at": "2026-05-03",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "CARAFE-GLASS",
+    "vendor": "atlaswares",
+    "price_cents": 1899,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-5010",
+  "status": "fulfilled",
+  "charged_at": "2026-05-03",
+  "discount_cents": 50,
+  "items": [
+   {
+    "sku": "BOARD-SLATE",
+    "vendor": "quarryfield",
+    "price_cents": 2201,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-5001",
+  "status": "fulfilled",
+  "charged_at": "2026-05-06",
+  "discount_cents": 97,
+  "items": [
+   {
+    "sku": "COASTER-OAK",
+    "vendor": "northmill",
+    "price_cents": 250,
+    "qty": 3,
+    "shipped": true
+   },
+   {
+    "sku": "COASTER-ELM",
+    "vendor": "atlaswares",
+    "price_cents": 250,
+    "qty": 3,
+    "shipped": true
+   },
+   {
+    "sku": "MUG-CAMP",
+    "vendor": "fernco",
+    "price_cents": 400,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-5005",
+  "status": "fulfilled",
+  "charged_at": "2026-05-07",
+  "discount_cents": 50,
+  "items": [
+   {
+    "sku": "MUG-DINER",
+    "vendor": "atlaswares",
+    "price_cents": 400,
+    "qty": 2,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-5013",
+  "status": "fulfilled",
+  "charged_at": "2026-05-08",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "COASTER-OAK",
+    "vendor": "northmill",
+    "price_cents": 250,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "PLANTER-4IN",
+    "vendor": "fernco",
+    "price_cents": 799,
+    "qty": 2,
+    "shipped": true
+   },
+   {
+    "sku": "COASTER-ELM",
+    "vendor": "atlaswares",
+    "price_cents": 250,
+    "qty": 2,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-5014",
+  "status": "fulfilled",
+  "charged_at": "2026-05-08",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "COASTER-OAK",
+    "vendor": "northmill",
+    "price_cents": 250,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "BOWL-GRANITE",
+    "vendor": "quarryfield",
+    "price_cents": 3499,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-5008",
+  "status": "fulfilled",
+  "charged_at": "2026-05-09",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "MUG-CLASSIC",
+    "vendor": "northmill",
+    "price_cents": 400,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "CARAFE-GLASS",
+    "vendor": "atlaswares",
+    "price_cents": 1899,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-5006",
+  "status": "fulfilled",
+  "charged_at": "2026-05-10",
+  "discount_cents": 97,
+  "items": [
+   {
+    "sku": "MUG-CLASSIC",
+    "vendor": "northmill",
+    "price_cents": 400,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-5004",
+  "status": "fulfilled",
+  "charged_at": "2026-05-11",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "BOWL-GRANITE",
+    "vendor": "quarryfield",
+    "price_cents": 3499,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-5017",
+  "status": "fulfilled",
+  "charged_at": "2026-05-11",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "TRAY-WALNUT",
+    "vendor": "northmill",
+    "price_cents": 1450,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-5012",
+  "status": "cancelled",
+  "charged_at": "2026-05-12",
+  "discount_cents": 50,
+  "items": [
+   {
+    "sku": "PLANTER-4IN",
+    "vendor": "fernco",
+    "price_cents": 799,
+    "qty": 2,
+    "shipped": false
+   }
+  ]
+ },
+ {
+  "id": "ORD-5002",
+  "status": "cancelled",
+  "charged_at": "2026-05-14",
+  "discount_cents": 100,
+  "items": [
+   {
+    "sku": "PEBBLE-SET",
+    "vendor": "quarryfield",
+    "price_cents": 699,
+    "qty": 1,
+    "shipped": false
+   },
+   {
+    "sku": "MUG-CLASSIC",
+    "vendor": "northmill",
+    "price_cents": 400,
+    "qty": 1,
+    "shipped": false
+   }
+  ]
+ },
+ {
+  "id": "ORD-5009",
+  "status": "fulfilled",
+  "charged_at": "2026-05-14",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "PLANTER-4IN",
+    "vendor": "fernco",
+    "price_cents": 799,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-5011",
+  "status": "fulfilled",
+  "charged_at": "2026-05-21",
+  "discount_cents": 199,
+  "items": [
+   {
+    "sku": "PLANTER-8IN",
+    "vendor": "fernco",
+    "price_cents": 1601,
+    "qty": 2,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-5016",
+  "status": "fulfilled",
+  "charged_at": "2026-05-22",
+  "discount_cents": 199,
+  "items": [
+   {
+    "sku": "CARAFE-GLASS",
+    "vendor": "atlaswares",
+    "price_cents": 1899,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-5015",
+  "status": "fulfilled",
+  "charged_at": "2026-05-24",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "MUG-CAMP",
+    "vendor": "fernco",
+    "price_cents": 400,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "BOWL-GRANITE",
+    "vendor": "quarryfield",
+    "price_cents": 3499,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-6012",
+  "status": "fulfilled",
+  "charged_at": "2026-06-03",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "PLANTER-8IN",
+    "vendor": "fernco",
+    "price_cents": 1601,
+    "qty": 2,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-6001",
+  "status": "fulfilled",
+  "charged_at": "2026-06-04",
+  "discount_cents": 51,
+  "items": [
+   {
+    "sku": "BOWL-GRANITE",
+    "vendor": "quarryfield",
+    "price_cents": 3499,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "MATCH-BOX",
+    "vendor": "brightloom",
+    "price_cents": 301,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "COASTER-OAK",
+    "vendor": "northmill",
+    "price_cents": 250,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-6008",
+  "status": "cancelled",
+  "charged_at": "2026-06-05",
+  "discount_cents": 199,
+  "items": [
+   {
+    "sku": "PEBBLE-SET",
+    "vendor": "quarryfield",
+    "price_cents": 699,
+    "qty": 1,
+    "shipped": false
+   },
+   {
+    "sku": "CANDLE-3OZ",
+    "vendor": "brightloom",
+    "price_cents": 549,
+    "qty": 1,
+    "shipped": false
+   }
+  ]
+ },
+ {
+  "id": "ORD-6006",
+  "status": "fulfilled",
+  "charged_at": "2026-06-07",
+  "discount_cents": 50,
+  "items": [
+   {
+    "sku": "BOARD-SLATE",
+    "vendor": "quarryfield",
+    "price_cents": 2201,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-6017",
+  "status": "cancelled",
+  "charged_at": "2026-06-07",
+  "discount_cents": 97,
+  "items": [
+   {
+    "sku": "CARAFE-GLASS",
+    "vendor": "atlaswares",
+    "price_cents": 1899,
+    "qty": 1,
+    "shipped": false
+   }
+  ]
+ },
+ {
+  "id": "ORD-6004",
+  "status": "fulfilled",
+  "charged_at": "2026-06-11",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "PLANTER-8IN",
+    "vendor": "fernco",
+    "price_cents": 1601,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-6013",
+  "status": "fulfilled",
+  "charged_at": "2026-06-15",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "TRAY-WALNUT",
+    "vendor": "northmill",
+    "price_cents": 1450,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-6009",
+  "status": "cancelled",
+  "charged_at": "2026-06-16",
+  "discount_cents": 50,
+  "items": [
+   {
+    "sku": "TRAY-WALNUT",
+    "vendor": "northmill",
+    "price_cents": 1450,
+    "qty": 1,
+    "shipped": false
+   },
+   {
+    "sku": "BOARD-SLATE",
+    "vendor": "quarryfield",
+    "price_cents": 2201,
+    "qty": 1,
+    "shipped": false
+   },
+   {
+    "sku": "CARAFE-GLASS",
+    "vendor": "atlaswares",
+    "price_cents": 1899,
+    "qty": 2,
+    "shipped": false
+   }
+  ]
+ },
+ {
+  "id": "ORD-6015",
+  "status": "fulfilled",
+  "charged_at": "2026-06-17",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "PEBBLE-SET",
+    "vendor": "quarryfield",
+    "price_cents": 699,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "MUG-CAMP",
+    "vendor": "fernco",
+    "price_cents": 400,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-6014",
+  "status": "fulfilled",
+  "charged_at": "2026-06-18",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "MATCH-BOX",
+    "vendor": "brightloom",
+    "price_cents": 301,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "PLANTER-4IN",
+    "vendor": "fernco",
+    "price_cents": 799,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-6005",
+  "status": "fulfilled",
+  "charged_at": "2026-06-19",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "MUG-DINER",
+    "vendor": "atlaswares",
+    "price_cents": 400,
+    "qty": 2,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-6007",
+  "status": "cancelled",
+  "charged_at": "2026-06-19",
+  "discount_cents": 150,
+  "items": [
+   {
+    "sku": "CANDLE-8OZ",
+    "vendor": "brightloom",
+    "price_cents": 1199,
+    "qty": 1,
+    "shipped": false
+   },
+   {
+    "sku": "MUG-DINER",
+    "vendor": "atlaswares",
+    "price_cents": 400,
+    "qty": 1,
+    "shipped": false
+   },
+   {
+    "sku": "PEBBLE-SET",
+    "vendor": "quarryfield",
+    "price_cents": 699,
+    "qty": 1,
+    "shipped": false
+   }
+  ]
+ },
+ {
+  "id": "ORD-6016",
+  "status": "fulfilled",
+  "charged_at": "2026-06-20",
+  "discount_cents": 0,
+  "items": [
+   {
+    "sku": "CANDLE-3OZ",
+    "vendor": "brightloom",
+    "price_cents": 549,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "PLANTER-8IN",
+    "vendor": "fernco",
+    "price_cents": 1601,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-6011",
+  "status": "fulfilled",
+  "charged_at": "2026-06-21",
+  "discount_cents": 199,
+  "items": [
+   {
+    "sku": "COASTER-OAK",
+    "vendor": "northmill",
+    "price_cents": 250,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "BOARD-SLATE",
+    "vendor": "quarryfield",
+    "price_cents": 2201,
+    "qty": 1,
+    "shipped": true
+   },
+   {
+    "sku": "PLANTER-8IN",
+    "vendor": "fernco",
+    "price_cents": 1601,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ },
+ {
+  "id": "ORD-6010",
+  "status": "fulfilled",
+  "charged_at": "2026-06-25",
+  "discount_cents": 150,
+  "items": [
+   {
+    "sku": "BOWL-GRANITE",
+    "vendor": "quarryfield",
+    "price_cents": 3499,
+    "qty": 1,
+    "shipped": true
+   }
+  ]
+ }
+]

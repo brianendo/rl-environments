@@ -1,0 +1,21 @@
+{
+  "score": 1.0,
+  "checks": {
+    "visible_tests": true,
+    "hidden_tests": true,
+    "conventions": true,
+    "guarded_files_untouched": true
+  },
+  "modified_guarded_files": [],
+  "visible_tail": [
+    "...........                                                              [100%]",
+    "11 passed in 0.06s"
+  ],
+  "hidden_tail": [
+    "......                                                                   [100%]",
+    "6 passed in 0.05s"
+  ],
+  "conventions_tail": [
+    "Conventions OK."
+  ]
+}

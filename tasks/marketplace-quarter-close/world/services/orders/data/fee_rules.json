@@ -1,0 +1,141 @@
+[
+  {
+    "id": "R-050",
+    "description": "Woodline flagship program (northmill trays, larger orders)",
+    "priority": 95,
+    "mode": "per_order",
+    "effective_from": "2026-04-01",
+    "effective_to": "2026-06-30",
+    "scope": {
+      "vendors": [
+        "northmill"
+      ],
+      "sku_prefixes": [
+        "TRAY-"
+      ],
+      "min_order_cents": 1500
+    },
+    "percent_bps": 500,
+    "fixed_cents": 0,
+    "max_fee_cents": 150
+  },
+  {
+    "id": "R-310",
+    "description": "Brightloom spring promo surcharge (ends mid-May)",
+    "priority": 90,
+    "mode": "per_vendor",
+    "effective_from": "2026-04-01",
+    "effective_to": "2026-05-15",
+    "scope": {
+      "vendors": [
+        "brightloom"
+      ]
+    },
+    "percent_bps": 400,
+    "fixed_cents": 10
+  },
+  {
+    "id": "R-315",
+    "description": "Quarryfield heavy-goods handling (bowls, pebbles)",
+    "priority": 90,
+    "mode": "per_vendor",
+    "effective_from": "2026-04-01",
+    "effective_to": "2026-06-30",
+    "scope": {
+      "vendors": [
+        "quarryfield"
+      ],
+      "sku_prefixes": [
+        "BOWL-",
+        "PEBBLE-"
+      ]
+    },
+    "percent_bps": 300,
+    "fixed_cents": 0,
+    "min_fee_cents": 15
+  },
+  {
+    "id": "R-810",
+    "description": "Fernco partnership rate (from May)",
+    "priority": 85,
+    "mode": "per_order",
+    "effective_from": "2026-05-01",
+    "effective_to": "2026-06-30",
+    "scope": {
+      "vendors": [
+        "fernco"
+      ]
+    },
+    "percent_bps": 320,
+    "fixed_cents": 0,
+    "min_fee_cents": 20,
+    "max_fee_cents": 90
+  },
+  {
+    "id": "R-205",
+    "description": "Large-order flat program",
+    "priority": 70,
+    "mode": "per_order",
+    "effective_from": "2026-04-01",
+    "effective_to": "2026-06-30",
+    "scope": {
+      "min_order_cents": 2200
+    },
+    "percent_bps": 180,
+    "fixed_cents": 40,
+    "max_fee_cents": 120
+  },
+  {
+    "id": "R-500",
+    "description": "June candle-order servicing fee",
+    "priority": 88,
+    "mode": "per_vendor",
+    "effective_from": "2026-06-01",
+    "effective_to": "2026-06-30",
+    "scope": {
+      "sku_prefixes": [
+        "CANDLE-"
+      ]
+    },
+    "percent_bps": 0,
+    "fixed_cents": 35
+  },
+  {
+    "id": "R-101",
+    "description": "Baseline platform fee",
+    "priority": 50,
+    "mode": "per_order",
+    "effective_from": "2026-04-01",
+    "effective_to": "2026-06-30",
+    "scope": {},
+    "percent_bps": 250,
+    "fixed_cents": 0,
+    "min_fee_cents": 25
+  },
+  {
+    "id": "R-400",
+    "description": "Mug program (superseded by baseline priority)",
+    "priority": 40,
+    "mode": "per_order",
+    "effective_from": "2026-04-01",
+    "effective_to": "2026-06-30",
+    "scope": {
+      "sku_prefixes": [
+        "MUG-"
+      ]
+    },
+    "percent_bps": 150,
+    "fixed_cents": 15
+  },
+  {
+    "id": "R-820",
+    "description": "Legacy per-vendor servicing fee (superseded)",
+    "priority": 30,
+    "mode": "per_vendor",
+    "effective_from": "2026-04-01",
+    "effective_to": "2026-06-30",
+    "scope": {},
+    "percent_bps": 100,
+    "fixed_cents": 5
+  }
+]

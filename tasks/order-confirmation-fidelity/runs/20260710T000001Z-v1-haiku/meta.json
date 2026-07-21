@@ -1,0 +1,11 @@
+{
+  "task": "order-confirmation-fidelity",
+  "task_version": 1,
+  "task_commit": "8431006",
+  "task_tree_dirty": true,
+  "model": "haiku",
+  "started_utc": "20260710T000001Z",
+  "duration_seconds": 155,
+  "agent_exit_code": 0,
+  "sandbox": "/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T//ocf-task-run-ANabOD"
+}

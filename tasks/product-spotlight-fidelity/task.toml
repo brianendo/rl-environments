@@ -1,0 +1,26 @@
+# Task metadata. Authoritative weights live in hidden/grade_config.json.
+
+[task]
+name = "product-spotlight-fidelity"
+display_name = "SDUI visual fidelity: implement the product-spotlight mock in the mosaic DSL"
+version = 1
+categories = ["visual-fidelity", "ui-to-code", "constrained-dsl", "convention-inference", "data-binding", "ask-vs-assume"]
+difficulty_intent = "frontier separation on bind-vs-hardcode judgment (three decision points)"
+
+[design]
+deliverable = "one new screen document matching a PNG mock, graded against a hidden ground-truth render"
+traps = [
+  "three bind-vs-hardcode decisions: name/vendor/price/description ARE in the API (bind); 'Ships in 2-4 days' and 'Rating 4.8 / 5' are NOT (hardcode) — the mock alone cannot tell you which is which",
+  "centered hero block: image + title + interpolated 'Sold by {product.vendor}' caption in an align-center inner stack",
+  "tinted specs card needs an inner sm-spaced stack; sm spacer between header block and card inside an md-spaced root",
+  "graded under a different product (TRAY-WALNUT) than the mock shows (CARAFE-STD)",
+]
+verification = "reference-renderer present-checks (20) + SSIM vs mock + 4 binding checks under the hidden product + conventions + guarded files"
+
+[grading.weights]
+screen_valid = 0.10
+conventions = 0.05
+visual_structure = 0.35
+visual_pixels = 0.15
+data_binding = 0.25
+guarded_files_untouched = 0.10

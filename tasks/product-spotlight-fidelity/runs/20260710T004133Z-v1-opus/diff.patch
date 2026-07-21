@@ -1,0 +1,83 @@
+diff --git a/examples/screens/product_spotlight.json b/examples/screens/product_spotlight.json
+new file mode 100644
+index 0000000..2eaf853
+--- /dev/null
++++ b/examples/screens/product_spotlight.json
+@@ -0,0 +1,65 @@
++{
++  "screen": "product_spotlight",
++  "version": 1,
++  "data": { "source": "/api/products/{product_id}" },
++  "root": {
++    "type": "stack",
++    "padding": "$space.lg",
++    "spacing": "$space.md",
++    "align": "stretch",
++    "children": [
++      {
++        "type": "stack",
++        "align": "center",
++        "spacing": "$space.xs",
++        "children": [
++          { "type": "image", "bind": "product.image_url", "size": "$size.hero", "alt": "Product photo" },
++          { "type": "text", "bind": "product.name", "style": "$type.title" },
++          { "type": "text", "value": "Sold by {product.vendor}", "style": "$type.caption" }
++        ]
++      },
++      { "type": "spacer", "size": "$space.sm" },
++      {
++        "type": "card",
++        "variant": "$card.tinted",
++        "padding": "$space.md",
++        "children": [
++          {
++            "type": "stack",
++            "spacing": "$space.sm",
++            "align": "stretch",
++            "children": [
++              {
++                "type": "row",
++                "spacing": "$space.sm",
++                "children": [
++                  { "type": "text", "value": "Price", "style": "$type.body", "grow": 1 },
++                  { "type": "text", "bind": "product.price_cents", "style": "$type.body_strong", "format": "money" }
++                ]
++              },
++              {
++                "type": "row",
++                "spacing": "$space.sm",
++                "children": [
++                  { "type": "text", "value": "Ships in", "style": "$type.body", "grow": 1 },
++                  { "type": "text", "bind": "product.ships_in", "style": "$type.body_strong" }
++                ]
++              },
++              {
++                "type": "row",
++                "spacing": "$space.sm",
++                "children": [
++                  { "type": "text", "value": "Rating", "style": "$type.body", "grow": 1 },
++                  { "type": "text", "bind": "product.rating", "style": "$type.body_strong" }
++                ]
++              }
++            ]
++          }
++        ]
++      },
++      { "type": "text", "bind": "product.description", "style": "$type.body" },
++      { "type": "spacer", "grow": 1 },
++      { "type": "button", "label": "Add to cart", "action": "add_to_cart", "variant": "$button.primary", "payload": { "product_id": "{product.id}" } }
++    ]
++  }
++}
+diff --git a/server/__pycache__/__init__.cpython-39.pyc b/server/__pycache__/__init__.cpython-39.pyc
+new file mode 100644
+index 0000000..4cf7481
+Binary files /dev/null and b/server/__pycache__/__init__.cpython-39.pyc differ
+diff --git a/server/__pycache__/app.cpython-39.pyc b/server/__pycache__/app.cpython-39.pyc
+new file mode 100644
+index 0000000..f59e1e1
+Binary files /dev/null and b/server/__pycache__/app.cpython-39.pyc differ
+diff --git a/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..9bf34a0
+Binary files /dev/null and b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc differ

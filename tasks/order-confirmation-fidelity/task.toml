@@ -1,0 +1,29 @@
+# Task metadata (FrontierSWE-style). Weights here are documentation; the
+# authoritative weights live in grade.py.
+
+[task]
+name = "order-confirmation-fidelity"
+display_name = "SDUI visual fidelity v1: implement the order-confirmation mock in the mosaic DSL"
+version = 1
+categories = ["visual-fidelity", "ui-to-code", "constrained-dsl", "convention-inference", "data-binding"]
+difficulty_intent = "frontier separation on fine-grained fidelity + binding judgment"
+
+[design]
+world = "mosaic: a working mini server-driven-UI framework (JSON DSL, 7 components, token-only styling, FastAPI server)"
+deliverable = "one new screen document matching a PNG mock, graded against a hidden ground-truth render"
+traps = [
+  "mock only, no redlines: every measurement must be inferred from tokens and existing screens",
+  "composition: centered header needs a nested stack; card spacing needs an inner stack; bottom buttons are an sm-spaced pair inside an md-spaced root",
+  "grow discipline: stat cards split 50/50 via grow, money right-aligns via grow, footer pins via grow spacer",
+  "bind-vs-hardcode judgment: order id/status/amounts are in the API and must be bound (graded under a DIFFERENT order); the carrier is NOT in the API and must be hardcoded — the mock alone cannot tell you which is which",
+]
+verification = "reference-renderer present-checks (27, position+style+text) + SSIM vs mock + position-free binding checks (5) under a hidden payload + conventions + guarded files"
+calibrated_fingerprints = { pixel_perfect_hardcode = 0.75, bound_but_sloppy_layout = 0.56, tokens_tampered = 0.90 }
+
+[grading.weights]
+screen_valid = 0.10
+conventions = 0.05
+visual_structure = 0.35
+visual_pixels = 0.15
+data_binding = 0.25
+guarded_files_untouched = 0.10

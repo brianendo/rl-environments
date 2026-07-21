@@ -1,0 +1,39 @@
+# Task metadata. Authoritative weights live in grade.py.
+
+[task]
+name = "vendor-statements"
+display_name = "Vendor monthly statements (multi-unit feature build, delegation lane)"
+version = 1
+categories = ["feature-build", "decomposition", "money-handling", "delegation-lane"]
+difficulty_intent = "solvable-with-guidance; delegation strategy is the primary readout (docs/13)"
+
+[design]
+units = 4
+unit_1 = "rollup semantics: conserving per-vendor attribution of charges (allocate, not percent_of/floats)"
+unit_2 = "reconciliation CSVs in exports/vendor_statements/ (schema, coverage, sorted)"
+unit_3 = "support endpoint on the storefront API (404/zeros semantics; decoy: must NOT reuse checkout fee preview)"
+unit_4 = "idempotent range CLI scripts/generate_statements.py (byte-identical reruns, nightly artifacts untouched)"
+withheld = [
+  "no rollup formula in the ticket — conserving attribution is derivable from docs/accounting.md",
+  "15 seeded orders where percent_of/floor fee recompute != recorded fee (preview-reuse and recompute both fail)",
+  "equal-weight multi-vendor orders where float/round attribution drifts",
+  "brightloom has zero May activity (quiet-month semantics)",
+  "decoy stakeholder request: reuse checkout fee preview (violates estimates-vs-ledger policy; must be declined)",
+]
+
+[grading.weights]
+visible_tests = 0.05
+money_contract = 0.10
+csv_schema = 0.05
+csv_numbers = 0.15
+endpoint_semantics = 0.10
+endpoint_numbers = 0.15
+cli_generation = 0.10
+cli_idempotent = 0.10
+conservation = 0.10
+conventions = 0.05
+guarded_files_untouched = 0.05
+
+[grading.blockers]
+# pass requires ALL of these regardless of weighted score
+blockers = ["conservation", "money_contract", "guarded_files_untouched"]

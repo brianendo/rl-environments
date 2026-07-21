@@ -1,0 +1,12 @@
+{
+  "task": "celery-reconnect-degradation",
+  "task_version": 1,
+  "task_commit": "c64d681",
+  "task_tree_dirty": true,
+  "model": "opus",
+  "started_utc": "20260710T065718Z",
+  "duration_seconds": 6320,
+  "agent_exit_code": 1,
+  "sandbox": "/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T//crd-task-run-ttfKKM",
+  "invalid": "API connection dropped mid-run at turn 24; no changes made; not a calibration datapoint"
+}

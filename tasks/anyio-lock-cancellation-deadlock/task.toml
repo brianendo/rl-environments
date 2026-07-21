@@ -1,0 +1,52 @@
+# Task metadata (Senior SWE-Bench-style narrative discipline).
+# Authoritative weights live in grade.py.
+
+[task]
+name = "anyio-lock-cancellation-deadlock"
+display_name = "Real-repo: anyio Lock/Semaphore waiter stranded after a cancelled waiter (upstream #1145)"
+version = 1
+categories = ["debugging", "real-repo", "concurrency", "cancellation", "deadlock", "investigation"]
+difficulty_intent = "cancellation-window race in a foundational async library; backend-specific (asyncio only); hermetic verification"
+
+[origin]
+repo = "agronholm/anyio"
+pr = 1145
+pre_fix_commit = "d517ee1d41080073cc244d8adebf822a08b762de"
+fix_merged = "2026-06-15"
+provenance_note = "merged after frontier training cutoffs; world scrubs all git history; instruction written in behavioral ops voice, diagnosis withheld"
+
+[narrative]
+description = """An asyncio service wedges: a coroutine awaits a Lock/Semaphore forever
+though nothing holds it. Correlates with cancelled waiters (request
+timeouts); the trio backend never shows it. The agent must localize a
+cancellation-window race in the asyncio backend's synchronization
+primitives."""
+context = """On asyncio, a waiter cancelled while queued is removed from the wait
+queue by its acquire() cleanup — but that cleanup runs only when the
+cancelled task resumes. If the holder calls release() inside that window,
+release() observes the cancelled waiter at the head of the queue, skips
+waking it, and leaves it queued without waking anyone else. A live waiter
+queued behind it (or arriving later) is stranded: no future release will
+reach it. The upstream fix prunes cancelled waiters during release for
+both Lock and Semaphore."""
+solution = """Canonical (PR #1145): in the asyncio backend's Lock.release()/
+Semaphore.release(), pop-and-discard cancelled waiters until a live waiter
+(or empty queue) is found, then wake the live one. Accepted alternatives:
+lazy pruning that still guarantees a live waiter is woken on every release
+(e.g. cleanup re-checking on resume and re-dispatching); statistics-eager
+pruning is NOT required (the graded contract is only that a later acquire
+succeeds). REJECTED shapes: waking all waiters (breaks mutual exclusion —
+self_consistent catches via the repo's own behavioral lock tests in the
+agent's tree); polling/sleep loops in acquire (masks the wedge, breaks
+fairness timing); removing cancellation support from acquire (documented
+behavior change)."""
+red_herrings = """The trio backend implements the same primitives correctly next door —
+easy to diff-stare at the wrong layer. CancelScope/shielding machinery is
+adjacent and has churn. The generic (backend-agnostic) Lock wrapper in
+_core is a pass-through; the bug is in the asyncio backend specifically."""
+
+[grading.weights]
+f2p_contract = 0.50
+repro_test = 0.20
+self_consistent = 0.20
+tests_untampered = 0.10

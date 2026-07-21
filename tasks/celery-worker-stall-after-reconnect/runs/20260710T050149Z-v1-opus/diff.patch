@@ -1,0 +1,101 @@
+diff --git a/celery/concurrency/asynpool.py b/celery/concurrency/asynpool.py
+index 1078384..9039a77 100644
+--- a/celery/concurrency/asynpool.py
++++ b/celery/concurrency/asynpool.py
+@@ -1080,7 +1080,28 @@ class AsynPool(_pool.Pool):
+             self.outbound_buffer.clear()
+             self._active_writers.clear()
+             self._active_writes.clear()
+-            self._busy_workers.clear()
++            # ``flush`` runs when the broker connection is lost.  Jobs that were
++            # not yet accepted by a child process are discarded above and will
++            # be redelivered by the broker, so the workers they were scheduled
++            # to are no longer busy.  Jobs that were already accepted keep
++            # running in their worker (they are only cancelled when
++            # ``worker_cancel_long_running_tasks_on_connection_loss`` is set),
++            # so those workers must stay marked busy.  Clearing ``_busy_workers``
++            # wholesale made the fair scheduler forget a worker was still
++            # executing a long task; the next task would then be written into
++            # that busy worker's inqueue -- where it waits behind the running
++            # task -- instead of being handed to an idle worker, leaving the
++            # idle worker unused until the long task finished.
++            inq_fd_by_proc = {
++                proc: fd for fd, proc in self._fileno_to_inq.items()
++            }
++            still_busy = {
++                inq_fd_by_proc.get(getattr(job, '_scheduled_for', None))
++                for job in self._cache.values()
++                if job._accepted
++            }
++            still_busy.discard(None)
++            self._busy_workers.intersection_update(still_busy)
+ 
+     def _flush_writer(self, proc, writer):
+         fds = {proc.inq._writer}
+diff --git a/t/unit/concurrency/test_prefork.py b/t/unit/concurrency/test_prefork.py
+index 8f266f7..0ffe3fd 100644
+--- a/t/unit/concurrency/test_prefork.py
++++ b/t/unit/concurrency/test_prefork.py
+@@ -735,6 +735,62 @@ class test_AsynPool:
+         job.discard.assert_called_once()
+         assert gen not in pool._active_writers
+ 
++    @t.skip.if_pypy
++    def test_flush_keeps_workers_running_accepted_jobs_busy(self):
++        """flush() must keep workers with an accepted (running) job marked busy.
++
++        Regression test for "idle worker won't pick up tasks after a broker
++        blip".  ``flush()`` runs on connection loss.  A task that was already
++        accepted keeps running in its worker (it is only cancelled when
++        ``worker_cancel_long_running_tasks_on_connection_loss`` is set), so that
++        worker's inqueue fd must stay in ``_busy_workers``.  Otherwise the fair
++        scheduler forgets the worker is busy and writes the next task into its
++        inqueue -- where it waits behind the still-running task -- instead of
++        handing it to an idle worker, leaving that worker unused until the long
++        task finishes.
++
++        Previously flush() cleared ``_busy_workers`` unconditionally, dropping
++        the fd of the worker running the long task, which is exactly what this
++        test would catch.
++        """
++        pool = asynpool.AsynPool(processes=2, synack=False, threads=False)
++        pool._state = asynpool.RUN
++        pool.maintain_pool = Mock(name='maintain_pool')
++
++        busy_proc = Mock(name='busy_proc')   # running the long task
++        idle_proc = Mock(name='idle_proc')   # free
++        busy_fd, idle_fd = 8, 4
++        pool._fileno_to_inq = {busy_fd: busy_proc, idle_fd: idle_proc}
++
++        # An accepted, still-running long task pinned to the busy worker.
++        long_job = Mock(name='long_job')
++        long_job._accepted = True
++        long_job._scheduled_for = busy_proc
++        long_job._writer.return_value = None
++
++        # A freshly received task that was scheduled for (written towards) the
++        # other worker but not yet accepted.  flush() discards it so the broker
++        # can redeliver it, so its target worker is not actually busy.
++        pending_job = Mock(name='pending_job')
++        pending_job._accepted = False
++        pending_job._scheduled_for = idle_proc
++        pending_job._writer.return_value = None
++
++        pool._cache = {1: long_job, 2: pending_job}
++        # Both fds were marked busy at write time.
++        pool._busy_workers.update({busy_fd, idle_fd})
++        pool.outbound_buffer.clear()
++        pool._active_writers.clear()
++
++        pool.flush()
++
++        # The worker still running the accepted long task must remain busy so
++        # the fair scheduler routes the next task to the idle worker instead of
++        # queueing it behind the long task.
++        assert busy_fd in pool._busy_workers
++        # The worker targeted only by the discarded/unaccepted task is freed.
++        assert idle_fd not in pool._busy_workers
++
+     def test_process_result(self):
+         x = asynpool.ResultHandler(
+             Mock(), Mock(), {}, Mock(),

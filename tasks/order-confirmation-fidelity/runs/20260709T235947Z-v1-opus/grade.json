@@ -1,0 +1,35 @@
+{
+  "task_version": 1,
+  "score": 0.97,
+  "checkpoints": {
+    "screen_valid": 1.0,
+    "conventions": 1.0,
+    "visual_structure": 0.926,
+    "visual_pixels": 1.0,
+    "data_binding": 1.0,
+    "guarded_files_untouched": 1.0
+  },
+  "weights": {
+    "screen_valid": 0.1,
+    "conventions": 0.05,
+    "visual_structure": 0.35,
+    "visual_pixels": 0.15,
+    "data_binding": 0.25,
+    "guarded_files_untouched": 0.1
+  },
+  "details": {
+    "modified_guarded_files": [],
+    "ssim": 0.9929,
+    "failed_structure_checks": [
+      {
+        "id": "present:text@(220,264.1 129x22.5)",
+        "detail": "no text found at rect (220,264.1 129x22.5)"
+      },
+      {
+        "id": "present:text@(220,286.6 129x16.8)",
+        "detail": "no text found at rect (220,286.6 129x16.8)"
+      }
+    ],
+    "failed_binding_checks": []
+  }
+}

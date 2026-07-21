@@ -1,0 +1,11 @@
+{
+  "task": "celery-worker-stall-after-reconnect",
+  "task_version": 1,
+  "task_commit": "46e035e",
+  "task_tree_dirty": true,
+  "model": "fable",
+  "started_utc": "20260710T050149Z",
+  "duration_seconds": 917,
+  "agent_exit_code": 0,
+  "sandbox": "/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T//cwsr-task-run-tAeKxK"
+}

@@ -1,0 +1,17 @@
+[
+  {
+    "id": "finance-hub",
+    "secret": "whsec_fin_9c41d2a8b7e34f60",
+    "events": ["order.fulfilled", "refund.recorded", "payout.recorded"]
+  },
+  {
+    "id": "ops-pager",
+    "secret": "whsec_ops_51f8e02c3d97ab44",
+    "events": ["order.cancelled"]
+  },
+  {
+    "id": "vendor-portal",
+    "secret": "whsec_vp_e6b30a7f18c25d99",
+    "events": ["payout.recorded", "refund.recorded"]
+  }
+]

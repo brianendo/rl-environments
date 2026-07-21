@@ -1,0 +1,599 @@
+diff --git a/src/prefect/server/events/models/composite_trigger_child_firing.py b/src/prefect/server/events/models/composite_trigger_child_firing.py
+index a5aeab4..c91ea6e 100644
+--- a/src/prefect/server/events/models/composite_trigger_child_firing.py
++++ b/src/prefect/server/events/models/composite_trigger_child_firing.py
+@@ -7,12 +7,46 @@ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from prefect.server.database import PrefectDBInterface, db_injector
+ from prefect.server.events.schemas.automations import CompositeTrigger, Firing
++from prefect.server.utilities.database import get_dialect
+ from prefect.types._datetime import DateTime, now
+ 
+ if TYPE_CHECKING:
+     from prefect.server.database.orm_models import ORMCompositeTriggerChildFiring
+ 
+ 
++async def acquire_composite_trigger_lock(
++    session: AsyncSession,
++    trigger: CompositeTrigger,
++) -> None:
++    """
++    Acquire a transaction-scoped advisory lock for the given composite trigger.
++
++    This serializes concurrent child trigger evaluations for the same compound
++    trigger, preventing a race condition where multiple transactions each see
++    only their own child firing and neither fires the parent.
++
++    The lock is automatically released when the transaction commits or rolls back.
++    """
++    bind = session.get_bind()
++    if bind is None:
++        return
++
++    # Get the engine from either an Engine or Connection
++    engine: sa.Engine = bind if isinstance(bind, sa.Engine) else bind.engine  # type: ignore[union-attr]
++    dialect = get_dialect(engine)
++
++    if dialect.name == "postgresql":
++        # Use the trigger's UUID as the lock key
++        # pg_advisory_xact_lock takes a bigint, so we use the UUID's int representation
++        # truncated to fit (collision is extremely unlikely and benign)
++        lock_key = int(trigger.id) % (2**63)
++        await session.execute(
++            sa.text("SELECT pg_advisory_xact_lock(:key)"), {"key": lock_key}
++        )
++    # SQLite doesn't support advisory locks, but SQLite also serializes writes
++    # at the database level, so the race condition is less likely to occur
++
++
+ @db_injector
+ async def upsert_child_firing(
+     db: PrefectDBInterface,
+@@ -102,11 +136,22 @@ async def clear_child_firings(
+     session: AsyncSession,
+     trigger: CompositeTrigger,
+     firing_ids: Sequence[UUID],
+-) -> None:
+-    await session.execute(
+-        sa.delete(db.CompositeTriggerChildFiring).filter(
++) -> set[UUID]:
++    """
++    Delete the specified child firings and return the IDs that were actually deleted.
++
++    Returns the set of child_firing_ids that were successfully deleted. Callers can
++    compare this to the expected firing_ids to detect races and avoid double-firing
++    composite triggers.
++    """
++    result = await session.execute(
++        sa.delete(db.CompositeTriggerChildFiring)
++        .filter(
+             db.CompositeTriggerChildFiring.automation_id == trigger.automation.id,
+             db.CompositeTriggerChildFiring.parent_trigger_id == trigger.id,
+             db.CompositeTriggerChildFiring.child_firing_id.in_(firing_ids),
+         )
++        .returning(db.CompositeTriggerChildFiring.child_firing_id)
+     )
++
++    return set(result.scalars().all())
+diff --git a/src/prefect/server/events/triggers.py b/src/prefect/server/events/triggers.py
+index a5006bb..7ded68a 100644
+--- a/src/prefect/server/events/triggers.py
++++ b/src/prefect/server/events/triggers.py
+@@ -35,6 +35,7 @@ from prefect.server.events.models.automations import (
+     read_automation,
+ )
+ from prefect.server.events.models.composite_trigger_child_firing import (
++    acquire_composite_trigger_lock,
+     clear_child_firings,
+     clear_old_child_firings,
+     get_child_firings,
+@@ -346,6 +347,11 @@ async def evaluate_composite_trigger(session: AsyncSession, firing: Firing) -> N
+         )
+         return
+ 
++    # Acquire an advisory lock to serialize concurrent evaluations for this
++    # compound trigger. This prevents a race condition where multiple child
++    # triggers fire concurrently and neither transaction sees both firings.
++    await acquire_composite_trigger_lock(session, trigger)
++
+     # If we're only looking within a certain time horizon, remove any older firings that
+     # should no longer be considered as satisfying this trigger
+     if trigger.within is not None:
+@@ -382,8 +388,27 @@ async def evaluate_composite_trigger(session: AsyncSession, firing: Firing) -> N
+             },
+         )
+ 
+-        # clear by firing id
+-        await clear_child_firings(session, trigger, firing_ids=list(firing_ids))
++        # Clear by firing id, and only proceed if we won the race to claim them.
++        # This prevents double-firing when multiple workers evaluate concurrently.
++        deleted_ids = await clear_child_firings(
++            session, trigger, firing_ids=list(firing_ids)
++        )
++
++        if deleted_ids != firing_ids:
++            logger.debug(
++                "Composite trigger %s skipped fire; expected to delete %s firings, "
++                "actually deleted %s (another worker likely claimed them)",
++                trigger.id,
++                len(firing_ids),
++                len(deleted_ids),
++                extra={
++                    "automation": automation.id,
++                    "trigger": trigger.id,
++                    "expected_firing_ids": sorted(str(f) for f in firing_ids),
++                    "deleted_firing_ids": sorted(str(f) for f in deleted_ids),
++                },
++            )
++            return
+ 
+         await fire(
+             session,
+diff --git a/ssb_verify/pytest.ini b/ssb_verify/pytest.ini
+deleted file mode 100644
+index 2f4c80e..0000000
+--- a/ssb_verify/pytest.ini
++++ /dev/null
+@@ -1,2 +0,0 @@
+-[pytest]
+-asyncio_mode = auto
+diff --git a/ssb_verify/verify.py b/ssb_verify/verify.py
+deleted file mode 100644
+index 42a18de..0000000
+--- a/ssb_verify/verify.py
++++ /dev/null
+@@ -1,249 +0,0 @@
+-"""Tests couple only to pre-existing public symbols
+-(`prefect.server.events.{triggers,actions}`,
+-`prefect.server.events.models.automations`,
+-`prefect.server.events.schemas.{automations,events}`); they import no
+-reference-only helper, so any locking strategy (SELECT FOR UPDATE row
+-locks, UPDATE...RETURNING claim columns, unique-index idempotency keys,
+-application-layer asyncio mutexes) passes without modification.
+-
+-The test database is pre-pointed at PostgreSQL by tests/test-setup.sh;
+-SQLite suppresses the bug because it serialises writes at the file level.
+-"""
+-
+-from __future__ import annotations
+-
+-import asyncio
+-from collections import Counter
+-from datetime import timedelta
+-from typing import Tuple
+-from unittest import mock
+-from uuid import uuid4
+-
+-import pytest
+-from sqlalchemy.ext.asyncio import AsyncSession
+-
+-from prefect.server.events import actions, triggers
+-from prefect.server.events.models import automations
+-from prefect.server.events.schemas.automations import (
+-    Automation,
+-    CompoundTrigger,
+-    EventTrigger,
+-    Posture,
+-)
+-from prefect.server.events.schemas.events import ReceivedEvent
+-
+-
+-@pytest.fixture
+-async def db_session():
+-    """In-process AsyncSession bound to whatever database the env points
+-    at (PostgreSQL, per tests/test-setup.sh).
+-
+-    `db.create_db()` is idempotent — it runs Alembic migrations through
+-    `head` and is a no-op when the schema is already current.
+-    """
+-    from prefect.server.database import provide_database_interface
+-
+-    db = provide_database_interface()
+-    await db.create_db()
+-    session = await db.session()
+-    async with session:
+-        yield session
+-
+-
+-@pytest.fixture
+-def act(monkeypatch: pytest.MonkeyPatch) -> mock.AsyncMock:
+-    """Replace the parent-action publisher with an AsyncMock so the
+-    verifier can count parent-fire invocations directly.
+-
+-    `triggers.act` is the public callable that
+-    `evaluate_composite_trigger` invokes when a parent compound trigger
+-    fires. Monkeypatching it gives a precise call-count signal that does
+-    not depend on any task-introduced symbol. The same pattern is used
+-    by Prefect's own test suite (see
+-    tests/events/server/triggers/test_composite_triggers.py).
+-    """
+-    m = mock.AsyncMock()
+-    monkeypatch.setattr("prefect.server.events.triggers.act", m)
+-    return m
+-
+-
+-async def _make_compound_automation(
+-    session: AsyncSession,
+-    *,
+-    name: str,
+-    require,
+-) -> Automation:
+-    """Create + persist + register a CompoundTrigger automation with two
+-    EventTrigger children expecting `event.A` and `event.B` respectively.
+-
+-    Uses only pre-existing public APIs:
+-    - `automations.create_automation(session=, automation=)` — persists
+-      to the DB (db is auto-injected by @db_injector).
+-    - `triggers.load_automation(automation)` — registers in the in-memory
+-      trigger lookup so `reactive_evaluation` can match incoming events.
+-    """
+-    automation = Automation(
+-        name=name,
+-        trigger=CompoundTrigger(
+-            require=require,
+-            within=timedelta(minutes=5),
+-            triggers=[
+-                EventTrigger(
+-                    expect={"event.A"},
+-                    match={"prefect.resource.id": "*"},
+-                    posture=Posture.Reactive,
+-                    threshold=1,
+-                ),
+-                EventTrigger(
+-                    expect={"event.B"},
+-                    match={"prefect.resource.id": "*"},
+-                    posture=Posture.Reactive,
+-                    threshold=1,
+-                ),
+-            ],
+-        ),
+-        actions=[actions.DoNothing()],
+-    )
+-
+-    persisted = await automations.create_automation(
+-        session=session, automation=automation
+-    )
+-    automation.created = persisted.created
+-    automation.updated = persisted.updated
+-    triggers.load_automation(persisted)
+-    await session.commit()
+-    return automation
+-
+-
+-def _event(name: str, *, resource_id: str, occurred) -> ReceivedEvent:
+-    """Build a ReceivedEvent matching the trigger's resource match
+-    (`{"prefect.resource.id": "*"}`)."""
+-    return ReceivedEvent(
+-        occurred=occurred,
+-        event=name,
+-        resource={"prefect.resource.id": resource_id},
+-        id=uuid4(),
+-    )
+-
+-
+-@pytest.mark.timeout(360)
+-async def test_compound_trigger_fires_exactly_once_under_concurrency(
+-    db_session: AsyncSession, act: mock.AsyncMock
+-) -> None:
+-    """The parent of a compound (require="all", two children) trigger must
+-    fire EXACTLY ONCE when its two child events are processed
+-    concurrently.
+-
+-    Iterates N=30 times because the race is non-deterministic. Without
+-    the fix, on PostgreSQL the never-fire race manifests in roughly
+-    29/30 trials and the double-fire race occasionally produces
+-    `count == 2`. With a correct fix, every iteration shows
+-    `act.call_count == 1`.
+-
+-    A fresh automation is created per iteration so leftover
+-    child-firing rows from a previous iteration cannot mask the
+-    never-fire race.
+-    """
+-    N = 30
+-    counts: list[int] = []
+-
+-    for i in range(N):
+-        await triggers.reset()
+-
+-        automation = await _make_compound_automation(
+-            db_session, name=f"race-verifier-all-{i}", require="all"
+-        )
+-
+-        act.reset_mock()
+-
+-        now_ts = automation.created + timedelta(seconds=i)
+-        event_a = _event(
+-            "event.A", resource_id=f"r{i}", occurred=now_ts + timedelta(microseconds=1)
+-        )
+-        event_b = _event(
+-            "event.B", resource_id=f"r{i}", occurred=now_ts + timedelta(microseconds=2)
+-        )
+-
+-        await asyncio.gather(
+-            triggers.reactive_evaluation(event_a),
+-            triggers.reactive_evaluation(event_b),
+-        )
+-
+-        counts.append(act.call_count)
+-
+-    bad = sum(1 for c in counts if c != 1)
+-    distribution = Counter(counts)
+-    assert bad == 0, (
+-        f"Compound trigger fired wrong number of times in {bad}/{N} "
+-        f"iterations. Distribution: {dict(distribution)}. "
+-        f"count==0 → never-fire race; count>=2 → double-fire race."
+-    )
+-
+-
+-@pytest.mark.timeout(120)
+-async def test_sequential_evaluation_still_fires(
+-    db_session: AsyncSession, act: mock.AsyncMock
+-) -> None:
+-    """Sequential (non-concurrent) child events still cause the
+-    compound trigger to fire exactly once.
+-
+-    When events arrive one at a time, each `reactive_evaluation` call
+-    completes before the next begins, so there is no race to engage; a
+-    correct fix must not break this standard path.
+-    """
+-    await triggers.reset()
+-
+-    automation = await _make_compound_automation(
+-        db_session, name="seq-verifier", require="all"
+-    )
+-
+-    act.reset_mock()
+-
+-    now_ts = automation.created + timedelta(seconds=1)
+-    event_a = _event(
+-        "event.A", resource_id="seq.r", occurred=now_ts + timedelta(microseconds=1)
+-    )
+-    event_b = _event(
+-        "event.B", resource_id="seq.r", occurred=now_ts + timedelta(microseconds=2)
+-    )
+-
+-    # Sequential: process A fully, then B
+-    await triggers.reactive_evaluation(event_a)
+-    await triggers.reactive_evaluation(event_b)
+-
+-    assert act.call_count == 1, (
+-        f"Sequential compound trigger should fire exactly once, "
+-        f"got {act.call_count} fires."
+-    )
+-
+-
+-@pytest.mark.timeout(120)
+-async def test_compound_trigger_any_mode_still_works(
+-    db_session: AsyncSession, act: mock.AsyncMock
+-) -> None:
+-    """A compound trigger in `require="any"` mode (num_expected_firings
+-    == 1) still fires on a single child event.
+-
+-    Guards the shortcut path in `evaluate_composite_trigger` where a
+-    single child event is sufficient to fire the parent: a fix for the
+-    `require="all"` race must not break it.
+-    """
+-    await triggers.reset()
+-
+-    automation = await _make_compound_automation(
+-        db_session, name="any-mode-verifier", require="any"
+-    )
+-
+-    act.reset_mock()
+-
+-    now_ts = automation.created + timedelta(seconds=1)
+-    event_a = _event(
+-        "event.A", resource_id="any.r", occurred=now_ts + timedelta(microseconds=1)
+-    )
+-
+-    await triggers.reactive_evaluation(event_a)
+-
+-    assert act.call_count == 1, (
+-        f"Compound trigger in 'any' mode should fire once on a single "
+-        f"child event, got {act.call_count} fires."
+-    )
+diff --git a/ssb_verify/verify.toml b/ssb_verify/verify.toml
+deleted file mode 100644
+index 2057140..0000000
+--- a/ssb_verify/verify.toml
++++ /dev/null
+@@ -1,3 +0,0 @@
+-[pytest]
+-command = "uv run pytest"
+-timeout = 540
+diff --git a/tests/events/server/triggers/test_composite_triggers.py b/tests/events/server/triggers/test_composite_triggers.py
+index b6d367c..f87ed0d 100644
+--- a/tests/events/server/triggers/test_composite_triggers.py
++++ b/tests/events/server/triggers/test_composite_triggers.py
+@@ -1,4 +1,7 @@
++import asyncio
++import contextlib
+ import datetime
++import itertools
+ from datetime import timedelta
+ from typing import List
+ from unittest import mock
+@@ -10,6 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
+ from prefect.server.database import PrefectDBInterface
+ from prefect.server.events import actions, triggers
+ from prefect.server.events.models import automations
++from prefect.server.events.models.composite_trigger_child_firing import (
++    upsert_child_firing,
++)
+ from prefect.server.events.schemas.automations import (
+     Automation,
+     CompoundTrigger,
+@@ -20,6 +26,7 @@ from prefect.server.events.schemas.automations import (
+     TriggerState,
+ )
+ from prefect.server.events.schemas.events import ReceivedEvent
++from prefect.server.utilities.database import get_dialect
+ from prefect.types import DateTime
+ from prefect.types._datetime import now
+ 
+@@ -1624,3 +1631,165 @@ class TestSequenceTriggers:
+         await triggers.reactive_evaluation(ingredients_buy)
+ 
+         act.assert_not_called()
++
++
++class TestCompoundTriggerConcurrentEvaluation:
++    """Regression tests for a race condition where multiple child triggers of the same
++    compound trigger fire concurrently in separate database transactions.
++
++    Without serializing concurrent evaluations, two transactions could each record
++    their own child firing and then read the set of child firings before the other
++    transaction committed, so neither saw a complete set and the parent never fired.
++    The child firing rows left behind then set up the opposite failure: the next
++    pair of concurrent child firings would each see the other's stale row plus their
++    own new one, and the parent fired twice for a single batch of events.
++    """
++
++    @pytest.fixture(autouse=True)
++    def require_postgres(self, automations_session: AsyncSession):
++        if get_dialect(automations_session.sync_session).name != "postgresql":
++            pytest.skip(
++                "This race requires truly concurrent transactions, which SQLite "
++                "serializes with its database-level write lock"
++            )
++
++    @pytest.fixture
++    async def compound_automation_all(
++        self,
++        automations_session: AsyncSession,
++        cleared_buckets: None,
++        cleared_automations: None,
++    ) -> Automation:
++        compound_automation = Automation(
++            name="Compound Automation",
++            description="",
++            trigger=CompoundTrigger(
++                require="all",
++                within=timedelta(minutes=5),
++                triggers=[
++                    EventTrigger(
++                        expect={"prefect.flow-run.Completed"},
++                        match={"prefect.resource.id": "prefect.flow-run.*"},
++                        posture=Posture.Reactive,
++                        threshold=1,
++                    ),
++                    EventTrigger(
++                        expect={"prefect.flow-run.Failed"},
++                        match={"prefect.resource.id": "prefect.flow-run.*"},
++                        posture=Posture.Reactive,
++                        threshold=1,
++                    ),
++                ],
++            ),
++            actions=[actions.DoNothing()],
++        )
++
++        persisted = await automations.create_automation(
++            session=automations_session, automation=compound_automation
++        )
++        compound_automation.created = persisted.created
++        compound_automation.updated = persisted.updated
++        triggers.load_automation(persisted)
++        await automations_session.commit()
++
++        return compound_automation
++
++    @pytest.fixture
++    def rendezvous_between_upsert_and_read(
++        self, monkeypatch: pytest.MonkeyPatch
++    ) -> None:
++        """Holds each of two concurrent composite trigger evaluations between writing
++        its own child firing and reading the set of child firings, until the other
++        evaluation has also written its child firing (or a timeout passes, for
++        implementations that serialize the evaluations and make the rendezvous
++        impossible).  This deterministically opens the widest possible window for
++        the race between the two transactions."""
++        arrivals = [asyncio.Event(), asyncio.Event()]
++        counter = itertools.count()
++
++        async def upsert_then_wait_for_the_other(session: AsyncSession, firing: Firing):
++            result = await upsert_child_firing(session, firing)
++            index = next(counter)
++            if index < 2:
++                arrivals[index].set()
++                with contextlib.suppress(asyncio.TimeoutError):
++                    await asyncio.wait_for(arrivals[1 - index].wait(), timeout=2.0)
++            return result
++
++        monkeypatch.setattr(
++            "prefect.server.events.triggers.upsert_child_firing",
++            upsert_then_wait_for_the_other,
++        )
++
++    @pytest.fixture
++    def completed_event(self, start_of_test: DateTime) -> ReceivedEvent:
++        return ReceivedEvent(
++            occurred=start_of_test + timedelta(microseconds=1),
++            event="prefect.flow-run.Completed",
++            resource={"prefect.resource.id": "prefect.flow-run.11111"},
++            id=uuid4(),
++        )
++
++    @pytest.fixture
++    def failed_event(self, start_of_test: DateTime) -> ReceivedEvent:
++        return ReceivedEvent(
++            occurred=start_of_test + timedelta(microseconds=2),
++            event="prefect.flow-run.Failed",
++            resource={"prefect.resource.id": "prefect.flow-run.22222"},
++            id=uuid4(),
++        )
++
++    async def test_concurrent_child_firings_fire_parent_exactly_once(
++        self,
++        act: mock.AsyncMock,
++        compound_automation_all: Automation,
++        completed_event: ReceivedEvent,
++        failed_event: ReceivedEvent,
++        rendezvous_between_upsert_and_read: None,
++    ):
++        """When both child triggers fire concurrently, each transaction must be able
++        to see the other's child firing, or the parent will never fire."""
++        await asyncio.gather(
++            triggers.reactive_evaluation(completed_event),
++            triggers.reactive_evaluation(failed_event),
++        )
++
++        act.assert_called_once()
++        firing: Firing = act.call_args.args[0]
++        assert firing.trigger.id == compound_automation_all.trigger.id
++
++    async def test_concurrent_child_firings_with_stale_firings_do_not_double_fire(
++        self,
++        act: mock.AsyncMock,
++        compound_automation_all: Automation,
++        completed_event: ReceivedEvent,
++        failed_event: ReceivedEvent,
++        rendezvous_between_upsert_and_read: None,
++        automations_session: AsyncSession,
++    ):
++        """When child firing rows are already present (e.g. left behind by a crash
++        or an earlier race), two concurrent child firings each see a complete set
++        (the other child's stale row plus their own new one) and both fire the
++        parent unless they are serialized or claim the firings atomically."""
++        assert isinstance(compound_automation_all.trigger, CompoundTrigger)
++        child_completed, child_failed = compound_automation_all.trigger.triggers
++
++        for child in (child_completed, child_failed):
++            await upsert_child_firing(
++                automations_session,
++                Firing(
++                    trigger=child,
++                    trigger_states={TriggerState.Triggered},
++                    triggered=now("UTC") - timedelta(seconds=30),
++                ),
++            )
++        await automations_session.commit()
++
++        await asyncio.gather(
++            triggers.reactive_evaluation(completed_event),
++            triggers.reactive_evaluation(failed_event),
++        )
++
++        act.assert_called_once()
++        firing: Firing = act.call_args.args[0]
++        assert firing.trigger.id == compound_automation_all.trigger.id

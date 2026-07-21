@@ -1,0 +1,66 @@
+# Task metadata (Senior SWE-Bench-style narrative discipline).
+# Authoritative weights live in grade.py.
+
+[task]
+name = "pandera-parser-coercion-order"
+display_name = "Real-repo: pandera runs column parsers AFTER coercion (upstream #2400)"
+version = 1
+categories = ["debugging", "real-repo", "two-sided-implied-contract", "unstated-far-apart", "data-validation"]
+difficulty_intent = """Harvested to hit the ONLY single-bug cell that has gated opus: UNSTATED × FAR-APART
+two-sided (pandera #2354 → opus 0.45). Same-contract sibling — "column parsers run
+before dtype coercion" — applied to two parallel entities in DIFFERENT files:
+schema-level coerce (backends/pandas/container.py, the LOUD reported case in issue
+#2047) and column-level Column(coerce=True) (backends/pandas/components.py, the
+QUIET sibling the issue never names). The issue's repro is schema-level only, so a
+fair symptoms-only ticket omits the column-level case — genuinely implied, not
+stated. THE GATE HYPOTHESIS: an agent fixing the reported schema-level path may
+leave the column-level facet broken. NOTE: the upstream fix is a coupled 2-file
+refactor (both files interdependent), so hunk-splitting does not cleanly isolate
+loud/quiet — the opus calibration is the real test of whether it gates."""
+
+[origin]
+repo = "unionai-oss/pandera"
+issue = 2047
+pr = 2400
+pre_fix_commit = "e8705718a5dbc54e2de6be70cfd2ff8b08f0d234"  # parent of merge 1cfda4b4
+fix_merged = "2026-07-06"
+author = "sha-sta (merged by cosmicBboy, pandera creator)"
+provenance_note = """Issue #2047 is a behavioral bug report (DATATYPE_COERCION error when a parser
+should make the data valid), framed at the schema-level path; it never mentions
+Column(coerce=True). task.md preserves that framing. pandera uses setuptools_scm →
+world needs SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PANDERA=0.32.2. arm64 venv."""
+
+[narrative]
+description = """A column with a `parsers` that makes data coercible fails validation with a
+DATATYPE_COERCION error when coercion is enabled, because container-level dtype
+coercion runs before the column's parser. Affects both schema-level
+(DataFrameSchema(coerce=True)) and column-level (Column(coerce=True)) coercion,
+and the parser-output-still-needs-coercion case — fixed across two files."""
+context = """Fix defers coercion of columns that have parsers to column-level validation
+(which parses first): backends/pandas/container.py (schema-level, propagate coerce
+to parser components) + backends/pandas/components.py (ColumnBackend.validate:
+`if schema.coerce and not schema.parsers`). The PR's own history shows the
+container-only commit had a GAP (parser output needing coercion, and column-level
+raw coercion before parsers) that the components.py change closed."""
+solution = """Canonical (PR #2400): defer/propagate coercion so parsers run first, in both
+container.py (schema-level) and components.py (column-level).
+
+ACCEPTED ALTERNATIVES (grader asserts validate() output only, never the backend
+mechanism): any fix that makes a parser run before coercion for schema-level AND
+column-level coerce, including parser output that still needs coercion.
+
+REJECTED / PARTIAL shapes:
+  * Fixing only the schema-level (container) path: leaves Column(coerce=True)+parser
+    broken → misses f2p_quiet (the intended partial / gate).
+  * "Skip coercion whenever a column has parsers": passes the parser-outputs-final-
+    dtype cases but breaks parser-output-still-needs-coercion (both facets test it).
+  * Breaking plain parsing or plain coercion → no_regression craters it."""
+red_herrings = """The error is DATATYPE_COERCION raised from the coercion machinery, inviting a fix
+in the coerce path itself; the real fix is about ORDER (parse before coerce) and
+must be applied at both the schema-level and the column-level backend."""
+
+[grading.weights]
+f2p_loud = 0.35
+f2p_quiet = 0.30
+repro_test = 0.20
+no_regression = 0.15

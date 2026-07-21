@@ -1,0 +1,11 @@
+{
+  "task": "airflow-duplicate-task-execution",
+  "task_version": 1,
+  "task_commit": "1133b12",
+  "task_tree_dirty": false,
+  "model": "opus",
+  "started_utc": "20260711T034815Z",
+  "duration_seconds": 590,
+  "agent_exit_code": 0,
+  "sandbox": "/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T//adte-task-run-9bloTg"
+}

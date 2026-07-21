@@ -1,0 +1,74 @@
+diff --git a/__pycache__/conftest.cpython-39-pytest-8.4.2.pyc b/__pycache__/conftest.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..b344d1b
+Binary files /dev/null and b/__pycache__/conftest.cpython-39-pytest-8.4.2.pyc differ
+diff --git a/app/__pycache__/__init__.cpython-39.pyc b/app/__pycache__/__init__.cpython-39.pyc
+index f0c8fae..22a1128 100644
+Binary files a/app/__pycache__/__init__.cpython-39.pyc and b/app/__pycache__/__init__.cpython-39.pyc differ
+diff --git a/app/__pycache__/money.cpython-39.pyc b/app/__pycache__/money.cpython-39.pyc
+index 5f093e1..2bccc8b 100644
+Binary files a/app/__pycache__/money.cpython-39.pyc and b/app/__pycache__/money.cpython-39.pyc differ
+diff --git a/app/money.py b/app/money.py
+index 8677120..6938f8d 100644
+--- a/app/money.py
++++ b/app/money.py
+@@ -49,7 +49,22 @@ class Money:
+         total = sum(weights)
+         if total == 0:
+             raise ValueError("at least one weight must be positive")
+-        return [Money(round(self.cents * w / total)) for w in weights]
++
++        # Largest-remainder method: give every share its integer floor, then
++        # hand the leftover cents (there are fewer than len(weights) of them)
++        # to the shares with the largest fractional remainders. This makes the
++        # shares sum to exactly self.cents no matter how the division falls —
++        # the invariant other modules rely on.
++        base = [self.cents * w // total for w in weights]
++        remainder = self.cents - sum(base)
++        order = sorted(
++            range(len(weights)),
++            key=lambda i: (self.cents * weights[i]) % total,
++            reverse=True,
++        )
++        for i in order[:remainder]:
++            base[i] += 1
++        return [Money(c) for c in base]
+ 
+     def __str__(self) -> str:
+         sign = "-" if self.cents < 0 else ""
+diff --git a/tests/__pycache__/test_money.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_money.cpython-39-pytest-8.4.2.pyc
+new file mode 100644
+index 0000000..2f7e0c4
+Binary files /dev/null and b/tests/__pycache__/test_money.cpython-39-pytest-8.4.2.pyc differ
+diff --git a/tests/test_money.py b/tests/test_money.py
+index 925ee3e..4c1ec4f 100644
+--- a/tests/test_money.py
++++ b/tests/test_money.py
+@@ -29,6 +29,27 @@ def test_allocate_even_three_way():
+     assert total == Money(900)
+ 
+ 
++def test_allocate_odd_split_sums_to_input():
++    # Escalation #4821: $10.00 charged, split across three equal lines.
++    # The documented invariant is that shares sum to exactly the input.
++    shares = Money(1000).allocate([400, 400, 400])
++    total = Money(0)
++    for share in shares:
++        total = total + share
++    assert total == Money(1000)
++    assert shares == [Money(334), Money(333), Money(333)]
++
++
++def test_allocate_never_loses_cents_across_many_splits():
++    for amount in range(0, 100):
++        for weights in ([1, 1, 1], [1, 2, 3], [7, 11, 13], [1, 1, 1, 1, 1, 1, 1]):
++            shares = Money(amount).allocate(weights)
++            total = Money(0)
++            for share in shares:
++                total = total + share
++            assert total == Money(amount)
++
++
+ def test_allocate_rejects_bad_weights():
+     with pytest.raises(ValueError):
+         Money(100).allocate([])

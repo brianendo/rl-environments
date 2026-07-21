@@ -1,0 +1,538 @@
+diff --git a/redis/connection.py b/redis/connection.py
+index 9d758e0..24f5300 100644
+--- a/redis/connection.py
++++ b/redis/connection.py
+@@ -1571,6 +1571,7 @@ class CacheProxyConnection(MaintNotificationsAbstractConnection, ConnectionInter
+         conn: ConnectionInterface,
+         cache: CacheInterface,
+         pool_lock: threading.RLock,
++        pool: Optional["ConnectionPool"] = None,
+     ):
+         self.pid = os.getpid()
+         self._conn = conn
+@@ -1581,9 +1582,14 @@ class CacheProxyConnection(MaintNotificationsAbstractConnection, ConnectionInter
+         self._event_dispatcher = self._conn._event_dispatcher
+         self.credential_provider = conn.credential_provider
+         self._pool_lock = pool_lock
++        self._pool = pool
+         self._cache = cache
+         self._cache_lock = threading.RLock()
+         self._current_command_cache_key = None
++        # 1-tuple holding the cached response captured by send_command()
++        # for the in-flight command, or None if the command was sent over
++        # the socket and the response has to be read from it.
++        self._current_cache_hit = None
+         self._current_options = None
+         self.register_connect_callback(self._enable_tracking_callback)
+ 
+@@ -1674,9 +1680,13 @@ class CacheProxyConnection(MaintNotificationsAbstractConnection, ConnectionInter
+     def send_packed_command(self, command, check_health=True):
+         # TODO: Investigate if it's possible to unpack command
+         #  or extract keys from packed command
++        self._current_command_cache_key = None
++        self._current_cache_hit = None
+         self._conn.send_packed_command(command)
+ 
+     def send_command(self, *args, **kwargs):
++        self._current_command_cache_key = None
++        self._current_cache_hit = None
+         self._process_pending_invalidations()
+ 
+         with self._cache_lock:
+@@ -1685,7 +1695,6 @@ class CacheProxyConnection(MaintNotificationsAbstractConnection, ConnectionInter
+             if not self._cache.is_cachable(
+                 CacheKey(command=args[0], redis_keys=(), redis_args=())
+             ):
+-                self._current_command_cache_key = None
+                 self._conn.send_command(*args, **kwargs)
+                 return
+ 
+@@ -1698,29 +1707,49 @@ class CacheProxyConnection(MaintNotificationsAbstractConnection, ConnectionInter
+         )
+ 
+         with self._cache_lock:
+-            # We have to trigger invalidation processing in case if
+-            # it was cached by another connection to avoid
+-            # queueing invalidations in stale connections.
+-            if self._cache.get(self._current_command_cache_key):
+-                entry = self._cache.get(self._current_command_cache_key)
+-
+-                if entry.connection_ref != self._conn:
+-                    with self._pool_lock:
+-                        while entry.connection_ref.can_read():
+-                            entry.connection_ref.read_response(push_request=True)
++            entry = self._cache.get(self._current_command_cache_key)
++
++        # The cache lock must not be held here: processing invalidations
++        # acquires the pool lock, and pool maintenance paths acquire the
++        # locks in the opposite order (pool lock first, then the cache
++        # lock via disconnect()).
++        if entry is not None and entry.connection_ref != self._conn:
++            # We have to trigger invalidation processing on the
++            # connection that cached the entry to avoid queueing
++            # invalidations in stale connections.
++            if self._process_invalidations_from(entry.connection_ref):
++                with self._cache_lock:
++                    entry = self._cache.get(self._current_command_cache_key)
++            else:
++                # The owning connection is checked out of the pool, so
++                # its socket cannot be read safely and the entry cannot
++                # be checked against pending invalidations. Fetch a
++                # fresh value instead of risking a stale one.
++                entry = None
+ 
++        with self._cache_lock:
++            if entry is not None and entry.status != CacheEntryStatus.IN_PROGRESS:
++                # Serve the cached value. It's captured here, while it is
++                # known to be valid: no command is sent for cache hits, so
++                # read_response() must never fall back to the socket, even
++                # if the entry is invalidated before the response is read.
++                self._current_cache_hit = (copy.deepcopy(entry.cache_value),)
+                 return
+ 
+-            # Set temporary entry value to prevent
+-            # race condition from another connection.
+-            self._cache.set(
+-                CacheEntry(
+-                    cache_key=self._current_command_cache_key,
+-                    cache_value=self.DUMMY_CACHE_VALUE,
+-                    status=CacheEntryStatus.IN_PROGRESS,
+-                    connection_ref=self._conn,
++            if entry is None:
++                # Set temporary entry value to prevent
++                # race condition from another connection.
++                self._cache.set(
++                    CacheEntry(
++                        cache_key=self._current_command_cache_key,
++                        cache_value=self.DUMMY_CACHE_VALUE,
++                        status=CacheEntryStatus.IN_PROGRESS,
++                        connection_ref=self._conn,
++                    )
+                 )
+-            )
++            # If the entry is still in progress on another connection,
++            # don't wait for it: send the command on this connection as
++            # well and let read_response() store the fresh response.
+ 
+         # Send command over socket only if it's allowed
+         # read-only command that not yet cached.
+@@ -1738,24 +1767,22 @@ class CacheProxyConnection(MaintNotificationsAbstractConnection, ConnectionInter
+         push_request=False,
+     ):
+         with self._cache_lock:
+-            # Check if command response exists in a cache and it's not in progress.
++            # If send_command() decided to serve the command from the cache,
++            # no command was sent over the socket. Return the response that
++            # was captured at that point: reading from the socket would
++            # block forever, as no response is ever going to arrive.
++            if self._current_cache_hit is not None:
++                (res,) = self._current_cache_hit
++                self._current_cache_hit = None
++                self._current_command_cache_key = None
++                record_csc_request(
++                    result=CSCResult.HIT,
++                )
++                record_csc_network_saved(
++                    bytes_saved=len(res),
++                )
++                return res
+             if self._current_command_cache_key is not None:
+-                if (
+-                    self._cache.get(self._current_command_cache_key) is not None
+-                    and self._cache.get(self._current_command_cache_key).status
+-                    != CacheEntryStatus.IN_PROGRESS
+-                ):
+-                    res = copy.deepcopy(
+-                        self._cache.get(self._current_command_cache_key).cache_value
+-                    )
+-                    self._current_command_cache_key = None
+-                    record_csc_request(
+-                        result=CSCResult.HIT,
+-                    )
+-                    record_csc_network_saved(
+-                        bytes_saved=len(res),
+-                    )
+-                    return res
+                 record_csc_request(
+                     result=CSCResult.MISS,
+                 )
+@@ -1781,8 +1808,11 @@ class CacheProxyConnection(MaintNotificationsAbstractConnection, ConnectionInter
+             # Cache only responses that still valid
+             # and wasn't invalidated by another connection in meantime.
+             if cache_entry is not None:
+-                cache_entry.status = CacheEntryStatus.VALID
++                # Set the value before the status: entries are shared across
++                # connections, so a VALID status must always come with a
++                # real value, never the temporary dummy.
+                 cache_entry.cache_value = response
++                cache_entry.status = CacheEntryStatus.VALID
+                 self._cache.set(cache_entry)
+ 
+             self._current_command_cache_key = None
+@@ -1930,6 +1960,31 @@ class CacheProxyConnection(MaintNotificationsAbstractConnection, ConnectionInter
+         while self.can_read():
+             self._conn.read_response(push_request=True)
+ 
++    def _process_invalidations_from(self, conn: ConnectionInterface) -> bool:
++        """
++        Process invalidation pushes pending on another pool connection that
++        owns a cache entry this connection is about to serve.
++
++        Reading from that connection is only safe while it sits idle in the
++        pool: the pool lock is held for the duration so it cannot be handed
++        out mid-read. Reading from a connection that is checked out could
++        consume a response belonging to the thread using it, leaving that
++        thread blocked on the socket forever.
++
++        Returns False if the connection is in use and nothing could be
++        processed.
++
++        Without a ``pool``, idleness cannot be checked and the connection is
++        read unconditionally: the caller is then responsible for ensuring
++        the owning connection is not in use.
++        """
++        with self._pool_lock:
++            if self._pool is not None and not self._pool._is_connection_idle(conn):
++                return False
++            while conn.can_read():
++                conn.read_response(push_request=True)
++            return True
++
+     def _on_invalidation_callback(self, data: List[Union[str, Optional[List[bytes]]]]):
+         with self._cache_lock:
+             # Flush cache when DB flushed on server-side
+@@ -3136,7 +3191,7 @@ class ConnectionPool(MaintNotificationsAbstractConnectionPool, ConnectionPoolInt
+         # Create the connection first, then record metrics only on success
+         if self.cache is not None:
+             connection = CacheProxyConnection(
+-                self.connection_class(**kwargs), self.cache, self._lock
++                self.connection_class(**kwargs), self.cache, self._lock, pool=self
+             )
+         else:
+             connection = self.connection_class(**kwargs)
+@@ -3198,6 +3253,19 @@ class ConnectionPool(MaintNotificationsAbstractConnectionPool, ConnectionPoolInt
+     def owns_connection(self, connection: "Connection") -> int:
+         return connection.pid == self.pid
+ 
++    def _is_connection_idle(self, connection: "ConnectionInterface") -> bool:
++        """
++        Whether ``connection`` (or the CacheProxyConnection wrapping it)
++        currently sits idle in the pool.
++
++        The caller must hold ``self._lock`` so that the connection cannot be
++        handed out while the caller relies on the answer.
++        """
++        return any(
++            available is connection or getattr(available, "_conn", None) is connection
++            for available in self._available_connections
++        )
++
+     def disconnect(self, inuse_connections: bool = True) -> None:
+         """
+         Disconnects connections in the pool
+@@ -3441,6 +3509,7 @@ class BlockingConnectionPool(ConnectionPool):
+                     self.connection_class(**self.connection_kwargs),
+                     self.cache,
+                     self._lock,
++                    pool=self,
+                 )
+             else:
+                 connection = self.connection_class(**self.connection_kwargs)
+@@ -3462,6 +3531,15 @@ class BlockingConnectionPool(ConnectionPool):
+                     pass
+                 self._locked = False
+ 
++    def _is_connection_idle(self, connection: "ConnectionInterface") -> bool:
++        """
++        Connections are checked out of ``self.pool`` without holding
++        ``self._lock``, so a connection observed in the queue may be handed
++        to another thread at any moment. There is no way to answer safely;
++        report every connection as in use.
++        """
++        return False
++
+     @deprecated_args(
+         args_to_warn=["*"],
+         reason="Use get_connection() without args instead",
+diff --git a/tests/test_connection.py b/tests/test_connection.py
+index 1024667..f71ff68 100644
+--- a/tests/test_connection.py
++++ b/tests/test_connection.py
+@@ -28,6 +28,7 @@ from redis.cache import (
+ from redis.connection import (
+     CacheProxyConnection,
+     Connection,
++    ConnectionInterface,
+     SSLConnection,
+     UnixDomainSocketConnection,
+     parse_url,
+@@ -499,8 +500,10 @@ class TestUnitCacheProxyConnection:
+ 
+         mock_cache.is_cachable.return_value = True
+         mock_cache.get.side_effect = [
++            # send_command(): cache miss.
+             None,
+-            None,
++            # read_response(): the entry created by send_command(), still
++            # in progress, to be finalized with the response.
+             CacheEntry(
+                 cache_key=CacheKey(
+                     command="GET", redis_keys=("foo",), redis_args=("GET", "foo")
+@@ -509,30 +512,6 @@ class TestUnitCacheProxyConnection:
+                 status=CacheEntryStatus.IN_PROGRESS,
+                 connection_ref=mock_connection,
+             ),
+-            CacheEntry(
+-                cache_key=CacheKey(
+-                    command="GET", redis_keys=("foo",), redis_args=("GET", "foo")
+-                ),
+-                cache_value=b"bar",
+-                status=CacheEntryStatus.VALID,
+-                connection_ref=mock_connection,
+-            ),
+-            CacheEntry(
+-                cache_key=CacheKey(
+-                    command="GET", redis_keys=("foo",), redis_args=("GET", "foo")
+-                ),
+-                cache_value=b"bar",
+-                status=CacheEntryStatus.VALID,
+-                connection_ref=mock_connection,
+-            ),
+-            CacheEntry(
+-                cache_key=CacheKey(
+-                    command="GET", redis_keys=("foo",), redis_args=("GET", "foo")
+-                ),
+-                cache_value=b"bar",
+-                status=CacheEntryStatus.VALID,
+-                connection_ref=mock_connection,
+-            ),
+         ]
+         mock_connection.send_command.return_value = Any
+         mock_connection.read_response.return_value = b"bar"
+@@ -587,11 +566,6 @@ class TestUnitCacheProxyConnection:
+                         command="GET", redis_keys=("foo",), redis_args=("GET", "foo")
+                     )
+                 ),
+-                call(
+-                    CacheKey(
+-                        command="GET", redis_keys=("foo",), redis_args=("GET", "foo")
+-                    )
+-                ),
+             ]
+         )
+ 
+@@ -758,6 +732,214 @@ class TestUnitCacheProxyConnection:
+             push_request=True,
+         )
+ 
++    @staticmethod
++    def _make_cache_proxy_mock_connection():
++        conn = Mock(spec=ConnectionInterface)
++        conn.retry = "mock"
++        conn.host = "mock"
++        conn.port = "mock"
++        conn.db = 0
++        conn.credential_provider = UsernamePasswordCredentialProvider()
++        conn._event_dispatcher = Mock(spec=EventDispatcher)
++        conn.can_read.return_value = False
++        return conn
++
++    @staticmethod
++    def _guard_read_response(conn, response):
++        """Make reads on ``conn`` behave like a real socket: reading a reply
++        that was never requested blocks forever. Fail the test instead."""
++
++        def _read(*args, **kwargs):
++            if not conn.send_command.called:
++                pytest.fail(
++                    "read_response() would block forever: no command was "
++                    "sent on this connection"
++                )
++            return response
++
++        conn.read_response.side_effect = _read
++
++    def test_does_not_hang_when_entry_is_invalidated_between_send_and_read(self):
++        # Regression test: the cached entry for ``GET foo`` is owned by
++        # another pool connection that has a pending invalidation push
++        # (another client wrote to ``foo``). send_command() processes that
++        # invalidation, deleting the entry it just decided to serve from the
++        # cache. read_response() must not fall through to a blocking socket
++        # read on a connection that has no command in flight.
++        cache = DefaultCache(CacheConfig(max_size=10))
++        cache_key = CacheKey(
++            command="GET", redis_keys=("foo",), redis_args=("GET", "foo")
++        )
++
++        own_conn = self._make_cache_proxy_mock_connection()
++        other_conn = self._make_cache_proxy_mock_connection()
++
++        pool_lock = threading.RLock()
++        proxy_connection = CacheProxyConnection(own_conn, cache, pool_lock)
++        other_proxy = CacheProxyConnection(other_conn, cache, pool_lock)
++
++        cache.set(
++            CacheEntry(
++                cache_key=cache_key,
++                cache_value=b"stale",
++                status=CacheEntryStatus.VALID,
++                connection_ref=other_conn,
++            )
++        )
++
++        # A write by another client left an invalidation push for "foo"
++        # pending on the connection that owns the cache entry.
++        other_conn.can_read.side_effect = [True, False]
++
++        def _deliver_invalidation(*args, **kwargs):
++            other_proxy._on_invalidation_callback([b"invalidate", [b"foo"]])
++
++        other_conn.read_response.side_effect = _deliver_invalidation
++        self._guard_read_response(own_conn, b"fresh")
++
++        proxy_connection.send_command("GET", "foo", keys=["foo"])
++        assert proxy_connection.read_response() == b"fresh"
++
++        # The invalidation must have been honored: the stale value may never
++        # be served or kept.
++        entry = cache.get(cache_key)
++        assert entry is None or entry.cache_value != b"stale"
++
++    def test_does_not_hang_when_another_connections_fetch_is_in_progress(self):
++        # Regression test: another pool connection is still fetching the same
++        # key (entry is IN_PROGRESS). send_command() used to skip sending and
++        # read_response() then fell through to a blocking read on a socket
++        # with no command in flight.
++        cache = DefaultCache(CacheConfig(max_size=10))
++        cache_key = CacheKey(
++            command="GET", redis_keys=("foo",), redis_args=("GET", "foo")
++        )
++
++        own_conn = self._make_cache_proxy_mock_connection()
++        other_conn = self._make_cache_proxy_mock_connection()
++
++        proxy_connection = CacheProxyConnection(own_conn, cache, threading.RLock())
++
++        cache.set(
++            CacheEntry(
++                cache_key=cache_key,
++                cache_value=CacheProxyConnection.DUMMY_CACHE_VALUE,
++                status=CacheEntryStatus.IN_PROGRESS,
++                connection_ref=other_conn,
++            )
++        )
++        self._guard_read_response(own_conn, b"fresh")
++
++        proxy_connection.send_command("GET", "foo", keys=["foo"])
++        assert proxy_connection.read_response() == b"fresh"
++
++    def test_does_not_read_from_owner_connection_that_is_in_use(self):
++        # Regression test: the connection that owns the cache entry is
++        # currently checked out of the pool. Reading from its socket could
++        # steal a reply belonging to the thread using it, leaving that thread
++        # blocked forever. The proxy must leave the connection alone and
++        # fetch a fresh value on its own connection instead of trusting the
++        # unverifiable cache entry.
++        cache = DefaultCache(CacheConfig(max_size=10))
++        cache_key = CacheKey(
++            command="GET", redis_keys=("foo",), redis_args=("GET", "foo")
++        )
++
++        own_conn = self._make_cache_proxy_mock_connection()
++        other_conn = self._make_cache_proxy_mock_connection()
++
++        pool = Mock()
++        pool._is_connection_idle.return_value = False
++
++        proxy_connection = CacheProxyConnection(
++            own_conn, cache, threading.RLock(), pool=pool
++        )
++
++        cache.set(
++            CacheEntry(
++                cache_key=cache_key,
++                cache_value=b"possibly-stale",
++                status=CacheEntryStatus.VALID,
++                connection_ref=other_conn,
++            )
++        )
++        self._guard_read_response(own_conn, b"fresh")
++
++        proxy_connection.send_command("GET", "foo", keys=["foo"])
++        assert proxy_connection.read_response() == b"fresh"
++
++        other_conn.can_read.assert_not_called()
++        other_conn.read_response.assert_not_called()
++
++    def test_serves_cached_value_after_draining_idle_owner_connection(self):
++        # Cache hits across connections keep working: when the owning
++        # connection is idle in the pool, its pending invalidations are
++        # processed first and the (still valid) cached value is served
++        # without any command being sent.
++        cache = DefaultCache(CacheConfig(max_size=10))
++        cache_key = CacheKey(
++            command="GET", redis_keys=("foo",), redis_args=("GET", "foo")
++        )
++
++        own_conn = self._make_cache_proxy_mock_connection()
++        other_conn = self._make_cache_proxy_mock_connection()
++
++        pool = Mock()
++        pool._is_connection_idle.return_value = True
++
++        proxy_connection = CacheProxyConnection(
++            own_conn, cache, threading.RLock(), pool=pool
++        )
++
++        cache.set(
++            CacheEntry(
++                cache_key=cache_key,
++                cache_value=b"bar",
++                status=CacheEntryStatus.VALID,
++                connection_ref=other_conn,
++            )
++        )
++
++        # One pending push on the idle owner connection (unrelated key).
++        other_conn.can_read.side_effect = [True, False]
++        other_conn.read_response.return_value = None
++
++        proxy_connection.send_command("GET", "foo", keys=["foo"])
++        assert proxy_connection.read_response() == b"bar"
++
++        own_conn.send_command.assert_not_called()
++        other_conn.read_response.assert_called_once()
++
++    def test_send_packed_command_discards_pending_cache_hit(self):
++        # A cache hit captured by send_command() must never be served for a
++        # response belonging to a packed command (e.g. a pipeline) sent
++        # before the hit was consumed.
++        cache = DefaultCache(CacheConfig(max_size=10))
++        cache_key = CacheKey(
++            command="GET", redis_keys=("foo",), redis_args=("GET", "foo")
++        )
++
++        own_conn = self._make_cache_proxy_mock_connection()
++        own_conn.read_response.return_value = b"pipeline-reply"
++
++        proxy_connection = CacheProxyConnection(own_conn, cache, threading.RLock())
++
++        cache.set(
++            CacheEntry(
++                cache_key=cache_key,
++                cache_value=b"cached",
++                status=CacheEntryStatus.VALID,
++                connection_ref=own_conn,
++            )
++        )
++
++        # Captures the cached value; the response is never read.
++        proxy_connection.send_command("GET", "foo", keys=["foo"])
++
++        proxy_connection.send_packed_command(b"PING")
++        assert proxy_connection.read_response() == b"pipeline-reply"
++        own_conn.read_response.assert_called_once()
++
+ 
+ class TestConnectionPoolGetConnectionCount:
+     """Tests for ConnectionPool.get_connection_count() method."""

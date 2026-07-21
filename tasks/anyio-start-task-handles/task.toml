@@ -1,0 +1,31 @@
+# Task metadata. Authoritative weights live in grade.py.
+
+[task]
+name = "anyio-start-task-handles"
+display_name = "anyio: task handle support for start()/start_soon() (real-repo deep feature, delegation lane)"
+version = 1
+categories = ["feature-build", "real-repo", "delegation-lane", "deep-units", "concurrency"]
+difficulty_intent = "pandera-class delegation-ECONOMICS probe: a deep real-repo feature whose delegable unit is discovery-heavy (both backends' spawn machinery must be understood before any line is written). Prediction per the sharpened law (sidekick-harness FINDINGS §2): delegation wins on cost here, as it did on pandera (-50%), because the sidekick absorbs the context-acquisition + debug-iteration tokens the lead never accumulates."
+
+[provenance]
+repo = "https://github.com/agronholm/anyio"
+pr = 1153
+merge_commit = "ebdc9508a3860e23be805985e1b5a67f60b581eb"
+pre_fix_commit = "f32bfb89a7fb71fc24a1fc575f402b6a9f13cda0"
+merged_at = "2026-06-13"  # post frontier cutoffs
+author = "agronholm (the maintainer)"
+origin_discussion = "issue #332 (task results without streams) -> 'group consensus' per the PR body"
+caveat = "TaskHandle + create_task() pre-exist at the parent (PR #1098); the genuinely new contract is handles from start/start_soon, start_value, the sync-wrapper start path, and the unified not-a-coroutine TypeError. Ticket + hidden tests scoped to exactly those (f2p-verified: 27 fail + 2 error at parent)."
+followup_bugs_avoided = "hidden tests assert NO default-name derivation (post-merge bugs #1231/#1233 on trio names) and no sync_fn edge beyond what the merge commit passes (#1164 stacked fix)."
+
+[design]
+units = 4
+unit_a = "core handle plumbing (start_value on TaskHandle, refcycle hygiene)"
+unit_b = "asyncio backend (spawn machinery incl. uvloop + eager task factory paths)"
+unit_c = "trio backend (nursery.start interception, buffered started() so double-call fails AT start)"
+unit_d = "error-contract unification + regression management (existing exception shapes legitimately change)"
+discovery_heavy = "the work is dominated by reading/understanding two backends' internals and iterating against 650 existing tests, not by emitting code (~280-line canonical diff)"
+
+[grading]
+note = "verifier-owned hidden contract tests (34, both backends); artifacts graded per pandera pattern: unit contracts + repro_test + self_consistent + pristine-suite regression (minus the two tests the canonical PR itself restructures — empirically identical fail-set for oracle and second-valid impl)"
+second_valid_gate = "PASSED pre-agent-run: alternative mechanism (legacy backend paths preserved behind adapters + handle plumbing via handle-wrapped spawn; oracle instead deletes legacy paths and rebuilds backend-native) scores 34/34 hidden + 637-passed pristine regression. Gate also surfaced two REAL contract requirements: trio needs an explicit double-started guard (its native status doesn't raise), and the guard must BUFFER the first started() until the sync section returns or the error lands in the group instead of at start()."

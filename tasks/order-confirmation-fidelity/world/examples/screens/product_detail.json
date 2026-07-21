@@ -1,0 +1,35 @@
+{
+  "screen": "product_detail",
+  "version": 2,
+  "data": { "source": "/api/products/{product_id}" },
+  "root": {
+    "type": "stack",
+    "padding": "$space.lg",
+    "spacing": "$space.md",
+    "align": "stretch",
+    "children": [
+      { "type": "image", "bind": "product.image_url", "size": "$size.hero", "alt": "Product photo" },
+      { "type": "text", "bind": "product.name", "style": "$type.title" },
+      {
+        "type": "row",
+        "spacing": "$space.sm",
+        "align": "center",
+        "children": [
+          { "type": "text", "bind": "product.vendor", "style": "$type.caption", "grow": 1 },
+          { "type": "text", "bind": "product.price_cents", "style": "$type.subtitle", "format": "money" }
+        ]
+      },
+      { "type": "text", "bind": "product.description", "style": "$type.body" },
+      { "type": "spacer", "grow": 1 },
+      {
+        "type": "row",
+        "spacing": "$space.md",
+        "align": "stretch",
+        "children": [
+          { "type": "button", "label": "Add to cart", "action": "add_to_cart", "variant": "$button.primary", "payload": { "product_id": "{product.id}" } },
+          { "type": "button", "label": "Save", "action": "save_for_later", "variant": "$button.secondary", "payload": { "product_id": "{product.id}" } }
+        ]
+      }
+    ]
+  }
+}

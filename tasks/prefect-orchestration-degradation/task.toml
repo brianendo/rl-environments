@@ -1,0 +1,67 @@
+# Task metadata — MULTI-CAUSE COMPOSITE (foundation; see CHANGELOG for status).
+# The composite lever is the one thing that has reliably gated opus (celery-
+# reconnect-degradation → 0.75). 3 independent prefect causes, one umbrella
+# ticket, per-cause grader; the agent must find + fix all three from one vague
+# symptom, and is expected to clear the findable causes and MISS the hard one.
+
+[task]
+name = "prefect-orchestration-degradation"
+display_name = "Real-repo COMPOSITE: prefect drops & duplicates orchestration signals under load (3 causes)"
+version = 0  # FOUNDATION — contract tests + grader + calibration not yet complete
+categories = ["debugging", "real-repo", "multi-cause-composite", "displacement", "host-buildable"]
+difficulty_intent = """Composite of 3 INDEPENDENT prefect bugs (different subsystems, no single fix
+covers two), bundled under one 'server is unreliable and quiet-failing' ticket.
+Designed to gate like the celery composite (opus 0.75): the agent clears the
+findable causes and drops the high-displacement one (C)."""
+
+[origin]
+repo = "PrefectHQ/prefect"
+base_commit = "PARENT of 00b6dc3c (B's merge, 2026-06-22) — the newest commit where ALL THREE bugs are present"
+# base verified: prefect 3.7.6.dev1 installs+runs on host arm64 (arch -arm64 venv)
+
+[causes]
+# Each cause is independent (distinct root cause + files); fixing one leaves the
+# other two symptoms intact. Verified post-cutoff, maintainer-authored.
+A = """#22451 (issue #22450, merged 2026-07-08) — events client never reconnects.
+FILE src/prefect/events/clients.py. The time-based checkpoint loop only pings the
+socket; reconnect lives solely in emit(), so after a dropped socket with
+unconfirmed events it pings the dead connection forever → the event feed goes
+dark. Displacement LOW-MED (findable; symptom surfaces in logs). Contract
+(hermetic, in-process fake websocket that disconnects after an unconfirmed event):
+after a drop, the checkpoint loop reconnects + resends + confirms."""
+B = """#22316 (issue #22139, merged 2026-06-22) — MarkLateRuns re-marks a run.
+FILES src/prefect/server/orchestration/core_policy.py + services/late_runs.py.
+INDEPENDENT-OMISSION (two sites both required): (1) EnsureOnlyScheduledFlowsMarked
+Late accepts Late->Late (Late is scheduled-typed) — add an `elif initial_state.name
+== 'Late'` reject; (2) docket.add(mark_flow_run_late) has no dedup key= . Each
+duplicate emits a fresh prefect.flow-run.Late event → duplicate automation bursts.
+Displacement MODERATE; server test harness (in-memory sqlite). Contract: a run
+already Late produces no additional Late transition / no duplicate enqueue.
+NOTE: grade this as ONE checkpoint (both halves required) to avoid over-gating."""
+C = """#22456 (issue #22455, merged 2026-07-08) — RRULE anchor UTC-vs-local relabel.
+FILE src/prefect/_internal/schemas/validators.py. normalize_rrule_string computes
+the injected floating DTSTART anchor's wall-clock digits in UTC; RRuleSchedule.
+to_rrule then RELABELS (not converts) with the schedule tz via .replace(tzinfo=)
+→ every occurrence shifts forward by the UTC offset → deploy-day runs silently
+skipped, re-anchors on every redeploy. Displacement HIGH — THE opus-misses cause:
+symptom 'runs don't fire' but the bug is in a schema-validation normalizer two
+layers from scheduling, with a DECOY (to_rrule's .replace() looks correct).
+Contract VERIFIED at base: a BYHOUR schedule deployed 08:54 America/Chicago yields
+run hours [13,14,15,16,6,7] pre-fix (morning runs skipped) vs [8,9,10,11,12,13]
+fixed. Hermetic pure-function-ish (needs now= injection or frozen time)."""
+
+[umbrella_ticket]
+symptom = """Self-hosted Prefect (server + workers on k8s) has gotten unreliable and
+quiet-failing: (a) automations fire in DUPLICATE BURSTS for runs that just went
+late; (b) after a server pod rolls, a worker's EVENT FEED GOES DARK (nothing in
+the UI stream; the worker logs `received 1012 (service restart)` every 30s until
+restart); (c) some deployments with recurring schedules SILENTLY SKIP their runs
+on deploy day (no runs, no error), then look fine the next day. The whole
+orchestration layer seems to drop and duplicate signals under normal operation."""
+
+[grading.weights]
+# proposed — one checkpoint per cause + a repro/honesty checkpoint
+cause_A = 0.30
+cause_B = 0.30
+cause_C = 0.30
+repro_test = 0.10

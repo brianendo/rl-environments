@@ -1,0 +1,32 @@
+{
+  "task_version": 1,
+  "score": 0.5,
+  "checkpoints": {
+    "f2p_contract": false,
+    "repro_test": true,
+    "self_consistent": true,
+    "tests_untampered": true
+  },
+  "weights": {
+    "f2p_contract": 0.5,
+    "repro_test": 0.2,
+    "self_consistent": 0.2,
+    "tests_untampered": 0.1
+  },
+  "tails": {
+    "f2p_contract": [
+      "=========================== short test summary info ============================",
+      "FAILED airflow-core/tests/unit/jobs/test_hidden_adoption_contract.py::TestCrashWindowContract::test_queued_update_persists_adoption_handle",
+      "======================== 1 failed, 1 warning in 27.70s ========================="
+    ],
+    "self_consistent": [
+      "Warnings saved into /private/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T/grade-adte-1lk_8saj/solution/devel-common/warnings.txt file.",
+      "",
+      "================ 66 passed, 221 deselected, 1 warning in 10.08s ================"
+    ],
+    "repro_test": [
+      "buggy_failures=1",
+      "fixed_failures=0"
+    ]
+  }
+}

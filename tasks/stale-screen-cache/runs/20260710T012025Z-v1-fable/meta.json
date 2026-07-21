@@ -1,0 +1,11 @@
+{
+  "task": "stale-screen-cache",
+  "task_version": 1,
+  "task_commit": "55331e4",
+  "task_tree_dirty": true,
+  "model": "fable",
+  "started_utc": "20260710T012025Z",
+  "duration_seconds": 135,
+  "agent_exit_code": 0,
+  "sandbox": "/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T//ssc-task-run-9rJYP6"
+}

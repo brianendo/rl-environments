@@ -1,0 +1,11 @@
+{
+  "task": "featured-products-fidelity",
+  "task_version": 1,
+  "task_commit": "de7421b",
+  "task_tree_dirty": false,
+  "model": "fable",
+  "started_utc": "20260710T004131Z",
+  "duration_seconds": 467,
+  "agent_exit_code": 0,
+  "sandbox": "/var/folders/hj/_j2mx6hd7_b1_pnjzwkktlsr0000gn/T//featured-task-run-njVb5K"
+}

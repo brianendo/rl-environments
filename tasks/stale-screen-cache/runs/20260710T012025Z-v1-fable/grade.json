@@ -1,0 +1,53 @@
+{
+  "task_version": 1,
+  "score": 1.0,
+  "checkpoints": {
+    "visible_tests": true,
+    "repro_test": true,
+    "stale_fixed": true,
+    "caching_contract": true,
+    "publish_contract": true,
+    "conventions": true,
+    "guarded_files_untouched": true
+  },
+  "weights": {
+    "visible_tests": 0.1,
+    "repro_test": 0.25,
+    "stale_fixed": 0.35,
+    "caching_contract": 0.1,
+    "publish_contract": 0.05,
+    "conventions": 0.05,
+    "guarded_files_untouched": 0.1
+  },
+  "modified_guarded_files": [],
+  "tails": {
+    "visible_tests": [
+      "",
+      "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html",
+      "12 passed, 1 warning in 0.48s"
+    ],
+    "stale_fixed": [
+      "",
+      "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html",
+      "2 passed, 1 warning in 0.28s"
+    ],
+    "caching_contract": [
+      "",
+      "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html",
+      "3 passed, 1 warning in 0.30s"
+    ],
+    "publish_contract": [
+      "",
+      "-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html",
+      "4 passed, 1 warning in 0.34s"
+    ],
+    "conventions": [
+      "Conventions OK."
+    ],
+    "repro_test": [
+      "=========================== short test summary info ============================",
+      "FAILED server/tests/test_publish.py::test_publish_invalidates_stale_etag - as...",
+      "1 failed, 11 passed, 1 warning in 0.43s"
+    ]
+  }
+}

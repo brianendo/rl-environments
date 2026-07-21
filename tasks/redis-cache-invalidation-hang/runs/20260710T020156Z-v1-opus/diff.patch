@@ -1,0 +1,222 @@
+diff --git a/redis/connection.py b/redis/connection.py
+index 9d758e0..e234b8d 100644
+--- a/redis/connection.py
++++ b/redis/connection.py
+@@ -186,6 +186,12 @@ class PythonRespSerializer:
+ 
+ 
+ class ConnectionInterface:
++    # Whether this connection is currently checked out of the pool and may be
++    # performing socket I/O on behalf of a thread. The pool maintains this flag
++    # on checkout/release so that client-side caching can tell whether it is
++    # safe to read another connection's socket (see CacheProxyConnection).
++    _in_use: bool = False
++
+     @abstractmethod
+     def repr_pieces(self):
+         pass
+@@ -885,6 +891,7 @@ class AbstractConnection(MaintNotificationsAbstractConnection, ConnectionInterfa
+         self.encoder = Encoder(encoding, encoding_errors, decode_responses)
+         self.handshake_metadata = None
+         self._sock = None
++        self._in_use = False
+         self._socket_read_size = socket_read_size
+         self._connect_callbacks = []
+         self._buffer_cutoff = 6000
+@@ -1606,6 +1613,17 @@ class CacheProxyConnection(MaintNotificationsAbstractConnection, ConnectionInter
+         return self._conn.repr_pieces()
+ 
+     @property
++    def _in_use(self) -> bool:
++        # The pool tracks checkout state on the proxy; delegate to the wrapped
++        # connection so that a cache entry's ``connection_ref`` (the wrapped
++        # connection) reports the same state.
++        return self._conn._in_use
++
++    @_in_use.setter
++    def _in_use(self, value: bool) -> None:
++        self._conn._in_use = value
++
++    @property
+     def is_connected(self) -> bool:
+         return self._conn.is_connected
+ 
+@@ -1698,19 +1716,44 @@ class CacheProxyConnection(MaintNotificationsAbstractConnection, ConnectionInter
+         )
+ 
+         with self._cache_lock:
+-            # We have to trigger invalidation processing in case if
+-            # it was cached by another connection to avoid
+-            # queueing invalidations in stale connections.
+-            if self._cache.get(self._current_command_cache_key):
+-                entry = self._cache.get(self._current_command_cache_key)
+-
+-                if entry.connection_ref != self._conn:
+-                    with self._pool_lock:
++            entry = self._cache.get(self._current_command_cache_key)
++            if entry is not None:
++                if entry.connection_ref is self._conn:
++                    # Cached by this connection. Our own pending invalidations
++                    # were already processed above, so the entry is up to date
++                    # and will be served from the cache by read_response().
++                    return
++
++                # Cached by another connection. Before we may serve that value
++                # we must process any invalidations still pending on the owning
++                # connection, otherwise we could return a stale reply.
++                #
++                # Reading another connection's socket is only safe while that
++                # connection is idle in the pool: holding the pool lock keeps an
++                # idle connection from being checked out, so no other thread can
++                # read it concurrently, and an idle connection has no in-flight
++                # command response, so anything readable can only be an
++                # invalidation push. If the connection is currently in use by
++                # another thread we must NOT touch its socket -- doing so races
++                # that thread's own read and hangs one of them forever in
++                # recv(). In that case we fall through and fetch a fresh value
++                # over our own connection instead.
++                with self._pool_lock:
++                    if not entry.connection_ref._in_use:
+                         while entry.connection_ref.can_read():
+                             entry.connection_ref.read_response(push_request=True)
+ 
+-                return
+-
++                        # Draining may have invalidated the entry; only serve it
++                        # from the cache if it is still present.
++                        if (
++                            self._cache.get(self._current_command_cache_key)
++                            is not None
++                        ):
++                            return
++
++            # Not cached, invalidated while draining, or owned by a connection
++            # that is busy on another thread: fetch a fresh value over our own
++            # connection.
+             # Set temporary entry value to prevent
+             # race condition from another connection.
+             self._cache.set(
+@@ -3067,6 +3110,10 @@ class ConnectionPool(MaintNotificationsAbstractConnectionPool, ConnectionPoolInt
+                 connection = self.make_connection()
+                 is_created = True
+             self._in_use_connections.add(connection)
++            # Mark the connection as checked out while holding the pool lock so
++            # that client-side caching never reads its socket concurrently with
++            # the thread that owns it (see CacheProxyConnection.send_command).
++            connection._in_use = True
+ 
+         # Record state transition: IDLE -> USED
+         # (make_connection already recorded IDLE +1 for new connections)
+@@ -3156,6 +3203,9 @@ class ConnectionPool(MaintNotificationsAbstractConnectionPool, ConnectionPoolInt
+         with self._lock:
+             try:
+                 self._in_use_connections.remove(connection)
++                # No longer checked out: it is now safe for client-side caching
++                # to drain this connection's pending invalidations.
++                connection._in_use = False
+             except KeyError:
+                 # Gracefully fail when a connection is returned to this pool
+                 # that the pool doesn't actually own
+@@ -3513,6 +3563,11 @@ class BlockingConnectionPool(ConnectionPool):
+                     pass
+                 self._locked = False
+ 
++        # Mark the connection as checked out so that client-side caching does
++        # not read its socket while this thread is using it (see
++        # CacheProxyConnection.send_command).
++        connection._in_use = True
++
+         # Record state transition: IDLE -> USED
+         # (make_connection already recorded IDLE +1 for new connections)
+         # This ensures counters stay balanced if connect() fails and release() is called
+@@ -3589,6 +3644,9 @@ class BlockingConnectionPool(ConnectionPool):
+             # Put the connection back into the pool.
+             pool_name = get_pool_name(self)
+             try:
++                # Clear the checkout flag before the connection becomes
++                # available again so client-side caching may drain it.
++                connection._in_use = False
+                 self.pool.put_nowait(connection)
+ 
+                 # Record state transition: USED -> IDLE
+diff --git a/tests/test_connection.py b/tests/test_connection.py
+index 1024667..93c447f 100644
+--- a/tests/test_connection.py
++++ b/tests/test_connection.py
+@@ -610,6 +610,9 @@ class TestUnitCacheProxyConnection:
+         mock_connection._event_dispatcher = Mock(spec=EventDispatcher)
+ 
+         another_conn = copy.deepcopy(mock_connection)
++        # The connection that cached the entry is idle in the pool, so it is
++        # safe to drain its pending invalidations before serving the value.
++        another_conn._in_use = False
+         another_conn.can_read.side_effect = [True, False]
+         another_conn.read_response.return_value = None
+         cache_entry = CacheEntry(
+@@ -633,6 +636,66 @@ class TestUnitCacheProxyConnection:
+         assert another_conn.can_read.call_count == 2
+         another_conn.read_response.assert_called_once()
+ 
++    @pytest.mark.skipif(
++        platform.python_implementation() == "PyPy",
++        reason="Pypy doesn't support side_effect",
++    )
++    def test_does_not_read_from_in_use_connection(self, mock_cache, mock_connection):
++        """Regression test for a read that hangs forever with client-side
++        caching enabled.
++
++        When a key is cached by a *different* connection, ``send_command`` used
++        to unconditionally drain that connection's socket to process pending
++        invalidations. If that connection is currently checked out and being
++        read by another thread (only possible once the pool holds more than one
++        connection), two threads end up reading the same socket concurrently.
++        One of them consumes the bytes the other was waiting for and the loser
++        blocks in ``recv()`` forever -- the reported hang.
++
++        A connection that is in use by another thread must therefore never have
++        its socket touched here. We fall back to fetching a fresh value over our
++        own connection instead.
++        """
++        mock_connection.retry = "mock"
++        mock_connection.host = "mock"
++        mock_connection.port = "mock"
++        mock_connection.db = 0
++        mock_connection.credential_provider = UsernamePasswordCredentialProvider()
++        mock_connection._event_dispatcher = Mock(spec=EventDispatcher)
++
++        # Another pooled connection cached the value and is currently checked
++        # out and doing socket I/O on behalf of a different thread.
++        another_conn = copy.deepcopy(mock_connection)
++        another_conn._in_use = True
++        # Bound the side effect so that, on the buggy code, the drain loop
++        # terminates and the test fails with a clean assertion instead of
++        # hanging the whole suite.
++        another_conn.can_read.side_effect = [True, False]
++        another_conn.read_response.return_value = None
++
++        cache_entry = CacheEntry(
++            cache_key=CacheKey(
++                command="GET", redis_keys=("foo",), redis_args=("GET", "foo")
++            ),
++            cache_value=b"bar",
++            status=CacheEntryStatus.VALID,
++            connection_ref=another_conn,
++        )
++        mock_cache.is_cachable.return_value = True
++        mock_cache.get.return_value = cache_entry
++        mock_connection.can_read.return_value = False
++
++        proxy_connection = CacheProxyConnection(
++            mock_connection, mock_cache, threading.RLock()
++        )
++        proxy_connection.send_command(*["GET", "foo"], **{"keys": ["foo"]})
++
++        # The in-use connection's socket must never be touched from here.
++        another_conn.can_read.assert_not_called()
++        another_conn.read_response.assert_not_called()
++        # Instead, a fresh value is fetched over our own connection.
++        mock_connection.send_command.assert_called_once_with("GET", "foo", keys=["foo"])
++
+     def test_read_response_propagates_timeout_parameter(self, mock_connection):
+         """Test that timeout parameter is propagated to underlying connection."""
+         mock_connection.retry = "mock"

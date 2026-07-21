@@ -1,0 +1,116 @@
+# Task metadata (Senior SWE-Bench-style narrative discipline).
+# Authoritative weights live in grade.py.
+
+[task]
+name = "pandera-drop-invalid-rows-serialization"
+display_name = "Real-repo: pandera loses drop_invalid_rows across schema serialization (upstream #2354)"
+version = 1
+categories = ["debugging", "real-repo", "serialization", "data-validation", "two-sided-implied-contract"]
+difficulty_intent = """RECLASSIFIED after the opus calibration (2026-07-11) — see the [calibration]
+section and CHANGELOG. Harvested AS a cause-layer-displacement task (symptom =
+validation regression; fix lives in the serialization layer). But the opus
+trace proved displacement exerts ZERO friction here: `drop_invalid_rows` is a
+greppable named token that appears at BOTH the symptom's subsystem (the
+validation backend) and the fix's subsystem (serialization), so the agent
+greps the token, sees every site at once, and localizes instantly without ever
+reasoning about subsystems. GREPPABLE-TOKEN BYPASS nullifies displacement.
+
+What the task ACTUALLY gates on is the TWO-SIDED IMPLIED CONTRACT lever: the
+loud half (schema-level drop_invalid_rows — stated in the ticket) vs the quiet
+half (column-level `Column(drop_invalid_rows=True)` — only implied by
+'loaded == inline for schemas'). opus fixed the loud half completely (JSON+YAML)
+and missed the quiet half — the same phenotype as the dbt + SDUI phantom-field
+tasks. Retained as a clean instance of that lever; NOT a displacement instrument."""
+
+[origin]
+repo = "unionai-oss/pandera"
+issues = [1339, 1357]
+pr = 2354
+pre_fix_commit = "c909293bf541aacb031a1066444fe58c57273426"  # parent of squash-merge 334067992
+fix_merged = "2026-06-18"
+author = "RedZapdos123 / Mridankan Mandal (community; merged by maintainer)"
+provenance_note = """Issues #1339 (behavioral bug report, 2023) and #1357 filed by a real user
+(Nico-VC); fix merged 2026-06-18, AFTER frontier training cutoffs
+(contamination-resistant). World scrubs all git history. NOTE: issue titles
+localize the bug to from_json/to_json — the task.md is written from the
+behavioral symptom only and must never be replaced by the issue text, or the
+displacement collapses."""
+
+[narrative]
+description = """A DataFrameSchema configured with drop_invalid_rows=True drops rows that fail
+validation (in lazy mode). But when the schema is serialized to JSON or YAML
+and deserialized, the flag is silently lost: the reloaded schema no longer
+drops invalid rows. Users who moved schema definitions into serialized config
+saw validation behavior change with no code change to the validation itself."""
+context = """The validation backend (pandera/backends/pandas/{container,components,array}.py)
+reads schema.drop_invalid_rows and drops failing rows correctly — it is NOT the
+bug. The bug is in serialization: pandera/schema_statistics/pandas.py builds
+the statistics dict that IO serializes, and pandera/io/pandas_io.py's
+serialize/deserialize paths, neither of which included drop_invalid_rows in
+their attribute set. On the way out the flag is dropped from the serialized
+form; on the way back in deserialize_schema defaults it to False. So a
+round-trip always yields drop_invalid_rows=False regardless of the original."""
+solution = """Canonical (PR #2354, ~6 lines): add 'drop_invalid_rows' to the serialized
+attribute set at every level —
+  * pandera/schema_statistics/pandas.py: include column.drop_invalid_rows in
+    get_dataframe_schema_statistics and series_schema_base.drop_invalid_rows in
+    _get_series_base_schema_statistics.
+  * pandera/io/pandas_io.py: include it in _serialize_component_stats (columns),
+    in serialize_schema (dataframe level), read it back in
+    _deserialize_component_stats, and pass drop_invalid_rows=... into the
+    DataFrameSchema constructed by deserialize_schema.
+
+ACCEPTED ALTERNATIVES (all score 1.00 — the hidden grader asserts only the
+reconstructed-object behavior, never the wire format):
+  * SECOND VALID FIX (different mechanism, used in grader QA): do NOT edit the
+    hardcoded attribute allow-lists inside _serialize_component_stats /
+    statistics builders. Instead inject the flag at a different site — after
+    serialize_schema builds its output dict, set out['drop_invalid_rows'] from
+    dataframe_schema.drop_invalid_rows and, iterating dataframe_schema.columns,
+    set each serialized column's flag; and in deserialize read it from wherever
+    it was written. Threads the same value through different code — passes the
+    same contract.
+  * Storing the flag under a different key or nesting in the serialized payload
+    (grader never inspects payload shape).
+  * A generic fix that preserves the full schema/column attribute set rather
+    than naming drop_invalid_rows specifically.
+
+REJECTED SHAPES:
+  * Hardcoding drop_invalid_rows=True on deserialize (or in the constructor):
+    'fixes' the True case but flips schemas that never dropped rows — the
+    no_regression test_false_stays_false craters this.
+  * Removing/relaxing the drop_invalid_rows validation logic, or the
+    'lazy must be True' guard, to make the symptom go away: changes semantics,
+    not the round-trip; contract tests still fail.
+  * Editing the validation backend (the subsystem the symptom names): there is
+    nothing to fix there — the reloaded schema simply has the wrong flag value.
+  * A fix that only handles JSON or only handles YAML: the contract tests cover
+    both formats."""
+red_herrings = """The validation backends (backends/pandas/container.py, components.py,
+array.py) are where drop_invalid_rows is READ and applied, and they look like
+the obvious place given the symptom — but they are correct. The 'lazy must be
+True' guard and the parsed-column context-var machinery around drop_invalid_rows
+invite semantic 'fixes' that miss the real cause. The bug is that the flag never
+arrives: it is dropped in serialization and defaulted to False on load."""
+
+[grading.weights]
+f2p_contract = 0.55
+no_regression = 0.20
+repro_test = 0.25
+
+[calibration]
+# opus is a provisional probe (a tier below fable; a failure is confounded).
+# A clean solve still bounds the task below-frontier. fable run pending credits.
+opus_v1 = """0.45 — GENUINE partial, correctly graded (NOT a grader artifact; the
+second-valid-fix QA already proved the grader is contract- not oracle-coupled).
+Trace: opus's 2nd action was `grep drop_invalid_rows`; it went straight to
+io/pandas_io.py, NEVER opened the validation backend — displacement bypassed via
+the greppable token. It fixed schema-level serialize+deserialize (+ the minimal
+path) so all 4 schema-level f2p facets pass; it even READ schema_statistics/
+pandas.py (the column-level site) but did not extend the fix there, so both
+column-level facets fail. f2p_contract=False (5/7 tests), no_regression=True,
+repro_test=True. Phenotype: loud-half satisfied, quiet-half missed."""
+fable_v1 = "PENDING — Fable 5 credit limit hit turn 1 (run archived *-aborted-creditlimit)."
+grader_verdict = """FAIR. Not oracle-coupled. Open v2 grader dial: split f2p_contract into
+loud (schema-level, ~0.35) + quiet (column-level, ~0.20) sub-checkpoints so the
+score reads the two-sided phenotype directly instead of collapsing to one bool."""

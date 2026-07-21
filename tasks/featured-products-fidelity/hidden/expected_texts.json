@@ -1,0 +1,108 @@
+{
+  "screen": "featured_products",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "checks": [
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "600",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "Enamel Kettle"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "styles": {
+        "fontSize": "12px",
+        "fontWeight": "400",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "ironbark"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "600",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "$23.50"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "600",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "Linen Apron"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "styles": {
+        "fontSize": "12px",
+        "fontWeight": "400",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "saltmarsh"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "600",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "$18.25"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "600",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "Cedar Coasters"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "styles": {
+        "fontSize": "12px",
+        "fontWeight": "400",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "kilnhouse"
+    },
+    {
+      "kind": "present",
+      "type": "text",
+      "tolerance": 2,
+      "styles": {
+        "fontSize": "15px",
+        "fontWeight": "600",
+        "color": "rgb(34, 34, 30)"
+      },
+      "text": "$9.50"
+    }
+  ]
+}
