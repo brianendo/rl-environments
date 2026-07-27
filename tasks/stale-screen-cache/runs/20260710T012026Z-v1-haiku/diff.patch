@@ -1,9 +1,3 @@
-diff --git a/server/__pycache__/__init__.cpython-39.pyc b/server/__pycache__/__init__.cpython-39.pyc
-index 0d12dca..bfea091 100644
-Binary files a/server/__pycache__/__init__.cpython-39.pyc and b/server/__pycache__/__init__.cpython-39.pyc differ
-diff --git a/server/__pycache__/app.cpython-39.pyc b/server/__pycache__/app.cpython-39.pyc
-index a833a3d..8e8adf7 100644
-Binary files a/server/__pycache__/app.cpython-39.pyc and b/server/__pycache__/app.cpython-39.pyc differ
 diff --git a/server/app.py b/server/app.py
 index 4ec07fe..61ce13e 100644
 --- a/server/app.py
@@ -16,12 +10,6 @@ index 4ec07fe..61ce13e 100644
      return {"status": "published", "screen": name, "version": doc["version"]}
  
  
-diff --git a/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc b/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc
-index 5086f2a..a9ccb17 100644
-Binary files a/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc and b/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc differ
-diff --git a/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc
-index ad71328..92df436 100644
-Binary files a/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc and b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc differ
 diff --git a/server/tests/test_publish.py b/server/tests/test_publish.py
 index 0a0f6f4..88bffe2 100644
 --- a/server/tests/test_publish.py

@@ -1,9 +1,3 @@
-diff --git a/server/__pycache__/__init__.cpython-39.pyc b/server/__pycache__/__init__.cpython-39.pyc
-index 0d12dca..e788e10 100644
-Binary files a/server/__pycache__/__init__.cpython-39.pyc and b/server/__pycache__/__init__.cpython-39.pyc differ
-diff --git a/server/__pycache__/app.cpython-39.pyc b/server/__pycache__/app.cpython-39.pyc
-index a833a3d..bcc96e4 100644
-Binary files a/server/__pycache__/app.cpython-39.pyc and b/server/__pycache__/app.cpython-39.pyc differ
 diff --git a/server/app.py b/server/app.py
 index 4ec07fe..533d47f 100644
 --- a/server/app.py
@@ -29,12 +23,6 @@ index 4ec07fe..533d47f 100644
      if request.headers.get("if-none-match") == etag:
          return Response(status_code=304, headers={"ETag": etag})
      response.headers["ETag"] = etag
-diff --git a/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc b/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc
-index 5086f2a..add243a 100644
-Binary files a/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc and b/server/tests/__pycache__/test_publish.cpython-39-pytest-8.4.2.pyc differ
-diff --git a/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc
-index ad71328..3eceb4a 100644
-Binary files a/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc and b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc differ
 diff --git a/server/tests/test_publish.py b/server/tests/test_publish.py
 index 0a0f6f4..cb13943 100644
 --- a/server/tests/test_publish.py

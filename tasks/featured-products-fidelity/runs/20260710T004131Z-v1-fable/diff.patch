@@ -168,15 +168,3 @@ index 0000000..6e5a9e0
 +    ]
 +  }
 +}
-diff --git a/server/__pycache__/__init__.cpython-39.pyc b/server/__pycache__/__init__.cpython-39.pyc
-new file mode 100644
-index 0000000..6eecbbd
-Binary files /dev/null and b/server/__pycache__/__init__.cpython-39.pyc differ
-diff --git a/server/__pycache__/app.cpython-39.pyc b/server/__pycache__/app.cpython-39.pyc
-new file mode 100644
-index 0000000..7517da3
-Binary files /dev/null and b/server/__pycache__/app.cpython-39.pyc differ
-diff --git a/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc
-new file mode 100644
-index 0000000..e5e13f4
-Binary files /dev/null and b/server/tests/__pycache__/test_server.cpython-39-pytest-8.4.2.pyc differ

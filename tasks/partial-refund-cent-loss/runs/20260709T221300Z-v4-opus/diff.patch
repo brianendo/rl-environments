@@ -1,10 +1,3 @@
-diff --git a/__pycache__/conftest.cpython-39-pytest-8.4.2.pyc b/__pycache__/conftest.cpython-39-pytest-8.4.2.pyc
-new file mode 100644
-index 0000000..5da6b2c
-Binary files /dev/null and b/__pycache__/conftest.cpython-39-pytest-8.4.2.pyc differ
-diff --git a/libs/__pycache__/__init__.cpython-39.pyc b/libs/__pycache__/__init__.cpython-39.pyc
-index dfba46a..31cd3ac 100644
-Binary files a/libs/__pycache__/__init__.cpython-39.pyc and b/libs/__pycache__/__init__.cpython-39.pyc differ
 diff --git a/libs/money/CHANGELOG.md b/libs/money/CHANGELOG.md
 index b4a583f..0fb2423 100644
 --- a/libs/money/CHANGELOG.md
@@ -54,13 +47,6 @@ index 9aa5b98..f17b9bc 100644
  
      def percent_of(self, bps: int) -> "Money":
          """Return the given basis-point fraction of this amount, rounded down.
-diff --git a/libs/money/__pycache__/__init__.cpython-39.pyc b/libs/money/__pycache__/__init__.cpython-39.pyc
-index 7095690..b6104c0 100644
-Binary files a/libs/money/__pycache__/__init__.cpython-39.pyc and b/libs/money/__pycache__/__init__.cpython-39.pyc differ
-diff --git a/libs/money/tests/__pycache__/test_money.cpython-39-pytest-8.4.2.pyc b/libs/money/tests/__pycache__/test_money.cpython-39-pytest-8.4.2.pyc
-new file mode 100644
-index 0000000..a362f32
-Binary files /dev/null and b/libs/money/tests/__pycache__/test_money.cpython-39-pytest-8.4.2.pyc differ
 diff --git a/libs/money/tests/test_money.py b/libs/money/tests/test_money.py
 index 6241e37..268ac3a 100644
 --- a/libs/money/tests/test_money.py
@@ -93,27 +79,6 @@ index 6241e37..268ac3a 100644
  def test_allocate_rejects_bad_weights():
      with pytest.raises(ValueError):
          Money(100).allocate([])
-diff --git a/services/__pycache__/__init__.cpython-39.pyc b/services/__pycache__/__init__.cpython-39.pyc
-index d884548..688ea15 100644
-Binary files a/services/__pycache__/__init__.cpython-39.pyc and b/services/__pycache__/__init__.cpython-39.pyc differ
-diff --git a/services/orders/__pycache__/__init__.cpython-39.pyc b/services/orders/__pycache__/__init__.cpython-39.pyc
-index c7898d3..5ead288 100644
-Binary files a/services/orders/__pycache__/__init__.cpython-39.pyc and b/services/orders/__pycache__/__init__.cpython-39.pyc differ
-diff --git a/services/orders/__pycache__/models.cpython-39.pyc b/services/orders/__pycache__/models.cpython-39.pyc
-index e449175..f66b30e 100644
-Binary files a/services/orders/__pycache__/models.cpython-39.pyc and b/services/orders/__pycache__/models.cpython-39.pyc differ
-diff --git a/services/orders/__pycache__/payouts.cpython-39.pyc b/services/orders/__pycache__/payouts.cpython-39.pyc
-index f97e1bc..4c41b76 100644
-Binary files a/services/orders/__pycache__/payouts.cpython-39.pyc and b/services/orders/__pycache__/payouts.cpython-39.pyc differ
-diff --git a/services/orders/__pycache__/pricing.cpython-39.pyc b/services/orders/__pycache__/pricing.cpython-39.pyc
-index 645f22a..7e3f8f6 100644
-Binary files a/services/orders/__pycache__/pricing.cpython-39.pyc and b/services/orders/__pycache__/pricing.cpython-39.pyc differ
-diff --git a/services/orders/__pycache__/refunds.cpython-39.pyc b/services/orders/__pycache__/refunds.cpython-39.pyc
-index f40c3a9..3a26137 100644
-Binary files a/services/orders/__pycache__/refunds.cpython-39.pyc and b/services/orders/__pycache__/refunds.cpython-39.pyc differ
-diff --git a/services/orders/__pycache__/repository.cpython-39.pyc b/services/orders/__pycache__/repository.cpython-39.pyc
-index 4b3740c..90afcd2 100644
-Binary files a/services/orders/__pycache__/repository.cpython-39.pyc and b/services/orders/__pycache__/repository.cpython-39.pyc differ
 diff --git a/services/orders/payouts.py b/services/orders/payouts.py
 index af48371..0a853ab 100644
 --- a/services/orders/payouts.py
@@ -138,28 +103,6 @@ index af48371..0a853ab 100644
      return seller_pool, platform_fee
  
  
-diff --git a/services/statements/__pycache__/__init__.cpython-39.pyc b/services/statements/__pycache__/__init__.cpython-39.pyc
-index 4d98a77..72f30e6 100644
-Binary files a/services/statements/__pycache__/__init__.cpython-39.pyc and b/services/statements/__pycache__/__init__.cpython-39.pyc differ
-diff --git a/services/statements/__pycache__/exporter.cpython-39.pyc b/services/statements/__pycache__/exporter.cpython-39.pyc
-index cf74515..b519f43 100644
-Binary files a/services/statements/__pycache__/exporter.cpython-39.pyc and b/services/statements/__pycache__/exporter.cpython-39.pyc differ
-diff --git a/tests/__pycache__/test_payouts.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_payouts.cpython-39-pytest-8.4.2.pyc
-new file mode 100644
-index 0000000..8c6d30f
-Binary files /dev/null and b/tests/__pycache__/test_payouts.cpython-39-pytest-8.4.2.pyc differ
-diff --git a/tests/__pycache__/test_refunds.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_refunds.cpython-39-pytest-8.4.2.pyc
-new file mode 100644
-index 0000000..e8dc412
-Binary files /dev/null and b/tests/__pycache__/test_refunds.cpython-39-pytest-8.4.2.pyc differ
-diff --git a/tests/__pycache__/test_statements.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_statements.cpython-39-pytest-8.4.2.pyc
-new file mode 100644
-index 0000000..0332742
-Binary files /dev/null and b/tests/__pycache__/test_statements.cpython-39-pytest-8.4.2.pyc differ
-diff --git a/tests/__pycache__/test_web.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_web.cpython-39-pytest-8.4.2.pyc
-new file mode 100644
-index 0000000..11ae1cf
-Binary files /dev/null and b/tests/__pycache__/test_web.cpython-39-pytest-8.4.2.pyc differ
 diff --git a/tests/test_statements.py b/tests/test_statements.py
 index 52807e6..dbf4a70 100644
 --- a/tests/test_statements.py
@@ -189,9 +132,3 @@ index 52807e6..dbf4a70 100644
  def test_charge_rows_cover_all_orders():
      orders = load_orders()
      rows = charge_rows(orders)
-diff --git a/web/__pycache__/__init__.cpython-39.pyc b/web/__pycache__/__init__.cpython-39.pyc
-index ec61d14..ef7e813 100644
-Binary files a/web/__pycache__/__init__.cpython-39.pyc and b/web/__pycache__/__init__.cpython-39.pyc differ
-diff --git a/web/__pycache__/render.cpython-39.pyc b/web/__pycache__/render.cpython-39.pyc
-index 0a952c2..c8ce3f9 100644
-Binary files a/web/__pycache__/render.cpython-39.pyc and b/web/__pycache__/render.cpython-39.pyc differ

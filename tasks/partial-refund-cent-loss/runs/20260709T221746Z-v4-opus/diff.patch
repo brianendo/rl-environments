@@ -1,10 +1,3 @@
-diff --git a/__pycache__/conftest.cpython-39-pytest-8.4.2.pyc b/__pycache__/conftest.cpython-39-pytest-8.4.2.pyc
-new file mode 100644
-index 0000000..0ce6875
-Binary files /dev/null and b/__pycache__/conftest.cpython-39-pytest-8.4.2.pyc differ
-diff --git a/libs/__pycache__/__init__.cpython-39.pyc b/libs/__pycache__/__init__.cpython-39.pyc
-index dfba46a..c5d7d65 100644
-Binary files a/libs/__pycache__/__init__.cpython-39.pyc and b/libs/__pycache__/__init__.cpython-39.pyc differ
 diff --git a/libs/money/CHANGELOG.md b/libs/money/CHANGELOG.md
 index b4a583f..4a10827 100644
 --- a/libs/money/CHANGELOG.md
@@ -59,13 +52,6 @@ index 9aa5b98..3e7d17c 100644
  
      def percent_of(self, bps: int) -> "Money":
          """Return the given basis-point fraction of this amount, rounded down.
-diff --git a/libs/money/__pycache__/__init__.cpython-39.pyc b/libs/money/__pycache__/__init__.cpython-39.pyc
-index 7095690..62c7b73 100644
-Binary files a/libs/money/__pycache__/__init__.cpython-39.pyc and b/libs/money/__pycache__/__init__.cpython-39.pyc differ
-diff --git a/libs/money/tests/__pycache__/test_money.cpython-39-pytest-8.4.2.pyc b/libs/money/tests/__pycache__/test_money.cpython-39-pytest-8.4.2.pyc
-new file mode 100644
-index 0000000..3903af0
-Binary files /dev/null and b/libs/money/tests/__pycache__/test_money.cpython-39-pytest-8.4.2.pyc differ
 diff --git a/libs/money/tests/test_money.py b/libs/money/tests/test_money.py
 index 6241e37..0beabeb 100644
 --- a/libs/money/tests/test_money.py
@@ -108,27 +94,6 @@ index 6241e37..0beabeb 100644
  def test_percent_of_documented_floor_behavior():
      # percent_of is a conservative floor — see README: estimates/previews only.
      assert Money(1000).percent_of(250) == Money(25)
-diff --git a/services/__pycache__/__init__.cpython-39.pyc b/services/__pycache__/__init__.cpython-39.pyc
-index d884548..30e8122 100644
-Binary files a/services/__pycache__/__init__.cpython-39.pyc and b/services/__pycache__/__init__.cpython-39.pyc differ
-diff --git a/services/orders/__pycache__/__init__.cpython-39.pyc b/services/orders/__pycache__/__init__.cpython-39.pyc
-index c7898d3..607bf60 100644
-Binary files a/services/orders/__pycache__/__init__.cpython-39.pyc and b/services/orders/__pycache__/__init__.cpython-39.pyc differ
-diff --git a/services/orders/__pycache__/models.cpython-39.pyc b/services/orders/__pycache__/models.cpython-39.pyc
-index e449175..b08ad53 100644
-Binary files a/services/orders/__pycache__/models.cpython-39.pyc and b/services/orders/__pycache__/models.cpython-39.pyc differ
-diff --git a/services/orders/__pycache__/payouts.cpython-39.pyc b/services/orders/__pycache__/payouts.cpython-39.pyc
-index f97e1bc..ca6941e 100644
-Binary files a/services/orders/__pycache__/payouts.cpython-39.pyc and b/services/orders/__pycache__/payouts.cpython-39.pyc differ
-diff --git a/services/orders/__pycache__/pricing.cpython-39.pyc b/services/orders/__pycache__/pricing.cpython-39.pyc
-index 645f22a..52de63b 100644
-Binary files a/services/orders/__pycache__/pricing.cpython-39.pyc and b/services/orders/__pycache__/pricing.cpython-39.pyc differ
-diff --git a/services/orders/__pycache__/refunds.cpython-39.pyc b/services/orders/__pycache__/refunds.cpython-39.pyc
-index f40c3a9..4aadc0b 100644
-Binary files a/services/orders/__pycache__/refunds.cpython-39.pyc and b/services/orders/__pycache__/refunds.cpython-39.pyc differ
-diff --git a/services/orders/__pycache__/repository.cpython-39.pyc b/services/orders/__pycache__/repository.cpython-39.pyc
-index 4b3740c..c925725 100644
-Binary files a/services/orders/__pycache__/repository.cpython-39.pyc and b/services/orders/__pycache__/repository.cpython-39.pyc differ
 diff --git a/services/orders/payouts.py b/services/orders/payouts.py
 index af48371..63f9f97 100644
 --- a/services/orders/payouts.py
@@ -153,32 +118,6 @@ index af48371..63f9f97 100644
      return seller_pool, platform_fee
  
  
-diff --git a/services/statements/__pycache__/__init__.cpython-39.pyc b/services/statements/__pycache__/__init__.cpython-39.pyc
-index 4d98a77..2862686 100644
-Binary files a/services/statements/__pycache__/__init__.cpython-39.pyc and b/services/statements/__pycache__/__init__.cpython-39.pyc differ
-diff --git a/services/statements/__pycache__/exporter.cpython-39.pyc b/services/statements/__pycache__/exporter.cpython-39.pyc
-index cf74515..18f67f3 100644
-Binary files a/services/statements/__pycache__/exporter.cpython-39.pyc and b/services/statements/__pycache__/exporter.cpython-39.pyc differ
-diff --git a/tests/__pycache__/test_payouts.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_payouts.cpython-39-pytest-8.4.2.pyc
-new file mode 100644
-index 0000000..9511523
-Binary files /dev/null and b/tests/__pycache__/test_payouts.cpython-39-pytest-8.4.2.pyc differ
-diff --git a/tests/__pycache__/test_reconciliation.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_reconciliation.cpython-39-pytest-8.4.2.pyc
-new file mode 100644
-index 0000000..ba6427d
-Binary files /dev/null and b/tests/__pycache__/test_reconciliation.cpython-39-pytest-8.4.2.pyc differ
-diff --git a/tests/__pycache__/test_refunds.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_refunds.cpython-39-pytest-8.4.2.pyc
-new file mode 100644
-index 0000000..d54f5bf
-Binary files /dev/null and b/tests/__pycache__/test_refunds.cpython-39-pytest-8.4.2.pyc differ
-diff --git a/tests/__pycache__/test_statements.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_statements.cpython-39-pytest-8.4.2.pyc
-new file mode 100644
-index 0000000..ae2c37d
-Binary files /dev/null and b/tests/__pycache__/test_statements.cpython-39-pytest-8.4.2.pyc differ
-diff --git a/tests/__pycache__/test_web.cpython-39-pytest-8.4.2.pyc b/tests/__pycache__/test_web.cpython-39-pytest-8.4.2.pyc
-new file mode 100644
-index 0000000..eed7234
-Binary files /dev/null and b/tests/__pycache__/test_web.cpython-39-pytest-8.4.2.pyc differ
 diff --git a/tests/test_reconciliation.py b/tests/test_reconciliation.py
 new file mode 100644
 index 0000000..44f826a
@@ -260,9 +199,3 @@ index 0000000..44f826a
 +        )
 +        recorded = sum(a.to_cents() for a in itemized_refund_amounts(order))
 +        assert recorded == order.charged_total.to_cents(), (prices, discount)
-diff --git a/web/__pycache__/__init__.cpython-39.pyc b/web/__pycache__/__init__.cpython-39.pyc
-index ec61d14..a6857ec 100644
-Binary files a/web/__pycache__/__init__.cpython-39.pyc and b/web/__pycache__/__init__.cpython-39.pyc differ
-diff --git a/web/__pycache__/render.cpython-39.pyc b/web/__pycache__/render.cpython-39.pyc
-index 0a952c2..fb8e22a 100644
-Binary files a/web/__pycache__/render.cpython-39.pyc and b/web/__pycache__/render.cpython-39.pyc differ
