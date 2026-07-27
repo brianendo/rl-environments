@@ -1,0 +1,3 @@
+RECORD INCONSISTENT: diff contains only bytecode; transcript shows 3 edits to server/app.py.
+Grading is sound (behavioral checkpoints passed); the archived diff is not.
+Do not use this run for diff-based analysis. See CHANGELOG.md 2026-07-26.

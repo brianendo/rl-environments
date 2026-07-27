@@ -28,6 +28,11 @@ RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/featured-task-run-XXXXXX")"
 
 cp -R "$TASK_DIR/world/." "$RUN_DIR/"
 git -C "$RUN_DIR" init -q
+# Bytecode and test caches are copied in from world/ and regenerate the moment
+# the agent runs the suite, which otherwise lands in every baseline and diff.
+# Excluded via .git/info/exclude rather than a .gitignore in the world so the
+# agent's view of the repo is unchanged.
+printf '__pycache__/\n*.py[cod]\n.pytest_cache/\n' > "$RUN_DIR/.git/info/exclude"
 git -C "$RUN_DIR" add -A
 git -C "$RUN_DIR" commit -qm "baseline"
 BASELINE_SHA="$(git -C "$RUN_DIR" rev-parse HEAD)"
@@ -49,6 +54,13 @@ TASK_VERSION="$(cat "$TASK_DIR/VERSION" 2>/dev/null || echo 0)"
 GIT_SHA="$(git -C "$TASK_DIR" rev-parse --short HEAD 2>/dev/null || echo none)"
 GIT_DIRTY="$(git -C "$TASK_DIR" status --porcelain -- "$TASK_DIR" 2>/dev/null | grep -q . && echo true || echo false)"
 OUT_DIR="$TASK_DIR/runs/${STAMP}-v${TASK_VERSION}-${MODEL}"
+# STAMP is second-granularity; back-to-back runs of the same model in a loop
+# would otherwise silently overwrite each other's record.
+if [[ -e "$OUT_DIR" ]]; then
+  SUFFIX=2
+  while [[ -e "${OUT_DIR}-${SUFFIX}" ]]; do SUFFIX=$((SUFFIX + 1)); done
+  OUT_DIR="${OUT_DIR}-${SUFFIX}"
+fi
 mkdir -p "$OUT_DIR"
 echo "archiving to: $OUT_DIR"
 
@@ -87,6 +99,19 @@ echo "=== agent diff ==="
 git -C "$RUN_DIR" add -A
 git -C "$RUN_DIR" -c core.hooksPath=/dev/null commit -qm "agent changes" --no-verify 2>/dev/null || true
 git -C "$RUN_DIR" diff "$BASELINE_SHA" HEAD > "$OUT_DIR/diff.patch"
+
+# Record-consistency gate. A run whose transcript shows file edits but whose
+# diff carries no source change is not reproducible and must not be trusted or
+# mined later -- the score may still be right, but the artifact does not
+# support it. Seen once (stale-screen-cache 20260710T012025Z-v1-fable: score
+# 1.0, diff contained only .pyc). Root cause never reproduced, so this detects
+# rather than prevents.
+if ! git -C "$RUN_DIR" diff --name-only "$BASELINE_SHA" HEAD | grep -qv -e '__pycache__' -e '\.py[cod]$'; then
+  if grep -qE '"(str_replace|create|edit)"|Edit|Write' "$OUT_DIR/transcript.jsonl" 2>/dev/null; then
+    echo "RECORD INCONSISTENT: transcript shows edits but diff has no source change" \
+      | tee "$OUT_DIR/RECORD_INVALID"
+  fi
+fi
 git -C "$RUN_DIR" diff "$BASELINE_SHA" HEAD --stat
 
 echo
